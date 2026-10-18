@@ -32,6 +32,8 @@
 
 #include "ggml-cpu.h"
 #include "llama.h"
+#include "mtmd.h"
+#include "mtmd-helper.h"
 
 #define TAG "CycleUserNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -260,29 +262,30 @@ bool same_plan(const CpuPlan & a, const CpuPlan & b) {
 // what carries that knowledge into ggml, so it has to be re-made when the plan
 // changes; the plan itself is recomputed before every generation because the
 // move can happen at any time.
-void apply_thread_plan(Engine * engine) {
-    const CpuPlan plan = plan_cpus(engine->requested_threads);
-    if (engine->plan_applied && same_plan(engine->plan, plan)) {
+void apply_plan(llama_context * ctx, int requested, CpuPlan * plan, bool * applied,
+                ggml_threadpool ** pool, std::vector<ggml_threadpool *> * retired) {
+    const CpuPlan next = plan_cpus(requested);
+    if (*applied && same_plan(*plan, next)) {
         return;
     }
 
-    llama_set_n_threads(engine->ctx, plan.n_threads, plan.n_threads);
+    llama_set_n_threads(ctx, next.n_threads, next.n_threads);
 
     bool attached = false;
-    if (engine->retired.size() < kMaxThreadPools) {
-        ggml_threadpool_params params = ggml_threadpool_params_default(plan.n_threads);
-        if (plan.pinned) {
-            std::memcpy(params.cpumask, plan.mask, sizeof(params.cpumask));
+    if (retired->size() < kMaxThreadPools) {
+        ggml_threadpool_params params = ggml_threadpool_params_default(next.n_threads);
+        if (next.pinned) {
+            std::memcpy(params.cpumask, next.mask, sizeof(params.cpumask));
         }
         params.prio       = GGML_SCHED_PRIO_NORMAL;
         params.poll       = 50;
         params.strict_cpu = false;
 
-        ggml_threadpool * pool = ggml_threadpool_new(&params);
-        if (pool != nullptr) {
-            llama_attach_threadpool(engine->ctx, pool, nullptr);
-            engine->retired.push_back(pool);
-            engine->threadpool = pool;
+        ggml_threadpool * made = ggml_threadpool_new(&params);
+        if (made != nullptr) {
+            llama_attach_threadpool(ctx, made, nullptr);
+            retired->push_back(made);
+            *pool = made;
             attached = true;
         }
     }
@@ -290,13 +293,18 @@ void apply_thread_plan(Engine * engine) {
         // Fall back on the pool ggml builds for itself from n_threads. The pools
         // made earlier are deliberately not freed: the backend only lets go of
         // one on its next graph, so they live until the engine does.
-        llama_detach_threadpool(engine->ctx);
-        engine->threadpool = nullptr;
+        llama_detach_threadpool(ctx);
+        *pool = nullptr;
     }
 
-    engine->plan = plan;
-    engine->plan_applied = true;
-    LOGI("threads: %d (%s)", plan.n_threads, plan.note.c_str());
+    *plan = next;
+    *applied = true;
+    LOGI("threads: %d (%s)", next.n_threads, next.note.c_str());
+}
+
+void apply_thread_plan(Engine * engine) {
+    apply_plan(engine->ctx, engine->requested_threads, &engine->plan, &engine->plan_applied,
+               &engine->threadpool, &engine->retired);
 }
 
 void throw_illegal_state(JNIEnv * env, const std::string & message) {
@@ -467,6 +475,86 @@ std::string utf8_sanitize(const std::string & s) {
         }
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Sensory models: audio and image straight into a second model
+// ---------------------------------------------------------------------------
+//
+// The agent's model reads and writes text. Hearing and seeing is a different
+// model with an encoder bolted on the front, and libmtmd runs that encoder. The
+// point of this section is that neither the audio nor the picture leaves the
+// phone: the app hands over raw PCM or RGB, the encoder turns it into
+// embeddings, and the model writes down what it found. No system speech
+// service, no network round trip, no second app.
+//
+// One model per load, used on demand and freed when the user is done, so a
+// 3 GB audio model never sits in memory while the agent is doing something else.
+
+struct Sense {
+    llama_model * model = nullptr;
+    llama_context * ctx = nullptr;
+    const llama_vocab * vocab = nullptr;
+    mtmd_context * mctx = nullptr;
+
+    int n_ctx = 4096;
+    int n_batch = 512;
+    int requested_threads = 0;
+
+    CpuPlan plan;
+    bool plan_applied = false;
+    ggml_threadpool * threadpool = nullptr;
+    std::vector<ggml_threadpool *> retired;
+
+    std::string marker;
+    int audio_rate = 16000;
+    bool audio = false;
+    bool vision = false;
+
+    std::mutex mailbox;
+    std::atomic<bool> cancel{false};
+};
+
+/** AudioRecord will not always give the rate the encoder wants; stretch it. */
+std::vector<float> resample_linear(const std::vector<float> & in, int from, int to) {
+    if (in.empty() || from <= 0 || to <= 0 || from == to) {
+        return in;
+    }
+    const size_t out_n = static_cast<size_t>(
+            static_cast<double>(in.size()) * static_cast<double>(to) / from);
+    std::vector<float> out(out_n);
+    const double step = static_cast<double>(from) / static_cast<double>(to);
+    for (size_t i = 0; i < out_n; ++i) {
+        const double at = static_cast<double>(i) * step;
+        const size_t lo = static_cast<size_t>(at);
+        const size_t hi = std::min(lo + 1, in.size() - 1);
+        const double frac = at - static_cast<double>(lo);
+        out[i] = static_cast<float>(in[lo] * (1.0 - frac) + in[hi] * frac);
+    }
+    return out;
+}
+
+/** Free order matters: the encoder holds the model, the context holds a pool. */
+void sense_clear(Sense * sense) {
+    if (sense == nullptr) {
+        return;
+    }
+    if (sense->mctx != nullptr) {
+        mtmd_free(sense->mctx);
+        sense->mctx = nullptr;
+    }
+    if (sense->ctx != nullptr) {
+        llama_free(sense->ctx);
+        sense->ctx = nullptr;
+    }
+    if (sense->model != nullptr) {
+        llama_model_free(sense->model);
+        sense->model = nullptr;
+    }
+    for (ggml_threadpool * pool : sense->retired) {
+        ggml_threadpool_free(pool);
+    }
+    sense->retired.clear();
 }
 
 }  // namespace
@@ -1063,6 +1151,326 @@ Java_com_cycleuser_assistant_llm_LlamaNative_nativeGenerate(
     }
 
     return env->NewStringUTF(utf8_sanitize(generated).c_str());
+}
+
+// ---------------------------------------------------------------------------
+// Sensory model JNI
+// ---------------------------------------------------------------------------
+
+JNIEXPORT jlong JNICALL
+Java_com_cycleuser_assistant_llm_SenseNative_nativeSenseLoad(
+        JNIEnv * env, jclass, jstring jmodel, jstring jmmproj,
+        jint ctx_size, jint n_batch, jint threads) {
+    const char * model_c = env->GetStringUTFChars(jmodel, nullptr);
+    const char * mmproj_c = env->GetStringUTFChars(jmmproj, nullptr);
+    std::string model_path(model_c == nullptr ? "" : model_c);
+    std::string mmproj_path(mmproj_c == nullptr ? "" : mmproj_c);
+    if (model_c != nullptr) env->ReleaseStringUTFChars(jmodel, model_c);
+    if (mmproj_c != nullptr) env->ReleaseStringUTFChars(jmmproj, mmproj_c);
+    if (model_path.empty() || mmproj_path.empty()) {
+        throw_illegal_state(env, "sensory model needs both a model and an mmproj file");
+        return 0;
+    }
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = 0;
+    llama_model * model = llama_load_model_from_file(model_path.c_str(), mparams);
+    if (model == nullptr) {
+        throw_illegal_state(env, "failed to load " + model_path);
+        return 0;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = static_cast<uint32_t>(ctx_size > 0 ? ctx_size : 4096);
+    cparams.n_batch = static_cast<uint32_t>(n_batch > 0 ? n_batch : 512);
+    cparams.n_ubatch = cparams.n_batch;
+    // One shot per recording, so nothing here benefits from keeping logits.
+    llama_context * ctx = llama_init_from_model(model, cparams);
+    if (ctx == nullptr) {
+        llama_model_free(model);
+        throw_illegal_state(env, "failed to create a context for the sensory model");
+        return 0;
+    }
+
+    mtmd_context_params tparams = mtmd_context_params_default();
+    tparams.use_gpu = false;
+    tparams.print_timings = false;
+    tparams.warmup = false;
+    tparams.n_threads = threads > 0 ? threads : 4;
+    mtmd_context * mctx = mtmd_init_from_file(mmproj_path.c_str(), model, tparams);
+    if (mctx == nullptr) {
+        llama_free(ctx);
+        llama_model_free(model);
+        throw_illegal_state(env, "failed to load the encoder " + mmproj_path);
+        return 0;
+    }
+
+    auto * sense = new Sense();
+    sense->model = model;
+    sense->ctx = ctx;
+    sense->vocab = llama_model_get_vocab(model);
+    sense->mctx = mctx;
+    sense->n_ctx = static_cast<int>(cparams.n_ctx);
+    sense->n_batch = static_cast<int>(cparams.n_batch);
+    sense->requested_threads = threads;
+    sense->audio = mtmd_support_audio(mctx);
+    sense->vision = mtmd_support_vision(mctx);
+    const char * marker = mtmd_get_marker(mctx);
+    sense->marker = marker == nullptr ? "" : marker;
+    const int rate = mtmd_get_audio_sample_rate(mctx);
+    sense->audio_rate = rate > 0 ? rate : 16000;
+
+    LOGI("sensory model ready: audio=%d vision=%d rate=%d marker=%s",
+         sense->audio ? 1 : 0, sense->vision ? 1 : 0, sense->audio_rate,
+         sense->marker.c_str());
+    return reinterpret_cast<jlong>(sense);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_cycleuser_assistant_llm_SenseNative_nativeSenseInfo(JNIEnv * env, jclass, jlong handle) {
+    Sense * sense = reinterpret_cast<Sense *>(handle);
+    if (sense == nullptr) {
+        throw_illegal_state(env, "sensory model not loaded");
+        return nullptr;
+    }
+    char buf[512];
+    snprintf(buf, sizeof(buf), "{\"audio\":%s,\"vision\":%s,\"rate\":%d,\"marker\":\"%s\"}",
+             sense->audio ? "true" : "false", sense->vision ? "true" : "false",
+             sense->audio_rate, json_escape(sense->marker).c_str());
+    return env->NewStringUTF(buf);
+}
+
+/**
+ * Runs one turn through the encoder.
+ *
+ * Exactly one of [pcm] or [rgb] is expected. [instruction] is the sentence the
+ * model gets next to the media, for example "Transcribe this audio." A system
+ * message is optional: for models whose template has no system role, pass an
+ * empty string and it is left out.
+ *
+ * Returns the model's text, and fills [stats_out] with
+ * {prompt_tokens, generated_tokens, encode_ms, decode_ms}.
+ */
+JNIEXPORT jstring JNICALL
+Java_com_cycleuser_assistant_llm_SenseNative_nativeSenseRun(
+        JNIEnv * env, jclass, jlong handle,
+        jfloatArray jpcm, jint pcm_rate,
+        jbyteArray jrgb, jint rgb_w, jint rgb_h,
+        jstring jsystem, jstring jinstruction, jstring jprefix, jint prompt_format,
+        jint max_tokens, jintArray stats_out) {
+    Sense * sense = reinterpret_cast<Sense *>(handle);
+    if (sense == nullptr) {
+        throw_illegal_state(env, "sensory model not loaded");
+        return nullptr;
+    }
+
+    const auto to_string = [env](jstring s) {
+        if (s == nullptr) return std::string();
+        const char * c = env->GetStringUTFChars(s, nullptr);
+        std::string out(c == nullptr ? "" : c);
+        if (c != nullptr) env->ReleaseStringUTFChars(s, c);
+        return out;
+    };
+    const std::string system_text = to_string(jsystem);
+    const std::string instruction = to_string(jinstruction);
+    // Some chat models answer a "transcribe this" request instead of transcribing.
+    // Starting the assistant turn with "转写：" leaves them no room to reply.
+    const std::string assistant_prefix = to_string(jprefix);
+
+    mtmd_bitmap * bitmap = nullptr;
+    if (jpcm != nullptr) {
+        const jsize n = env->GetArrayLength(jpcm);
+        if (n <= 0) {
+            throw_illegal_state(env, "no audio samples");
+            return nullptr;
+        }
+        std::vector<float> pcm(static_cast<size_t>(n));
+        env->GetFloatArrayRegion(jpcm, 0, n, pcm.data());
+        pcm = resample_linear(pcm, pcm_rate > 0 ? pcm_rate : 16000, sense->audio_rate);
+        bitmap = mtmd_bitmap_init_from_audio(pcm.size(), pcm.data());
+    } else if (jrgb != nullptr) {
+        const jsize n = env->GetArrayLength(jrgb);
+        if (n <= 0 || rgb_w <= 0 || rgb_h <= 0 || n < static_cast<jsize>(rgb_w) * rgb_h * 3) {
+            throw_illegal_state(env, "bad image buffer");
+            return nullptr;
+        }
+        std::vector<unsigned char> rgb(static_cast<size_t>(n));
+        env->GetByteArrayRegion(jrgb, 0, n, reinterpret_cast<jbyte *>(rgb.data()));
+        bitmap = mtmd_bitmap_init(static_cast<uint32_t>(rgb_w), static_cast<uint32_t>(rgb_h),
+                                  rgb.data());
+    } else {
+        throw_illegal_state(env, "nothing to look at or listen to");
+        return nullptr;
+    }
+    if (bitmap == nullptr) {
+        throw_illegal_state(env, "the encoder refused the input");
+        return nullptr;
+    }
+
+    sense->cancel.store(false);
+    std::unique_lock<std::mutex> lock(sense->mailbox);
+    apply_plan(sense->ctx, sense->requested_threads, &sense->plan, &sense->plan_applied,
+               &sense->threadpool, &sense->retired);
+
+    // The template puts the media marker where the encoder's tokens go, so the
+    // marker count and the bitmap count have to match: one each here.
+    const std::string user_text = sense->marker + "\n" + instruction;
+    std::string prompt;
+    if (prompt_format == 1) {
+        // Gemma 4's template cannot go through llama_chat_apply_template (it is a
+        // jinja template and llama.cpp's C API only knows a fixed list), and
+        // linking the jinja runtime would drag in llama-common. The rendered form
+        // for a plain system + user turn is short enough to write out by hand.
+        // The <|think|> tag is deliberately absent: with it the model reasons for
+        // hundreds of tokens before transcribing, which on a phone is the whole
+        // latency budget.
+        prompt = "<|turn>system\n";
+        if (!system_text.empty()) {
+            prompt += system_text;
+        }
+        prompt += "<turn|>\n<|turn>user\n" + user_text + "<turn|>\n<|turn>model\n";
+    } else {
+        std::vector<llama_chat_message> messages;
+        if (!system_text.empty()) {
+            messages.push_back({"system", system_text.c_str()});
+        }
+        messages.push_back({"user", user_text.c_str()});
+
+        const char * tmpl = llama_model_chat_template(sense->model, nullptr);
+        std::vector<char> buf(4096);
+        int32_t need = llama_chat_apply_template(
+                tmpl, messages.data(), messages.size(), true, buf.data(),
+                static_cast<int32_t>(buf.size()));
+        if (need > static_cast<int32_t>(buf.size())) {
+            buf.resize(static_cast<size_t>(need));
+            need = llama_chat_apply_template(
+                    tmpl, messages.data(), messages.size(), true, buf.data(),
+                    static_cast<int32_t>(buf.size()));
+        }
+        if (need < 0) {
+            // No template in the GGUF: send the bare instruction rather than
+            // failing, because a raw prompt still works for ASR.
+            prompt = (system_text.empty() ? "" : system_text + "\n") + user_text + "\n";
+        } else {
+            prompt.assign(buf.data(), static_cast<size_t>(need));
+        }
+        if (!assistant_prefix.empty()) {
+            prompt += assistant_prefix;
+        }
+    }
+
+    mtmd_input_chunks * chunks = mtmd_input_chunks_init();
+    mtmd_input_text text{prompt.c_str(), prompt.size(), false, true};
+    const mtmd_bitmap * bitmaps[1] = {bitmap};
+    const int32_t tokenize_rc = mtmd_tokenize(sense->mctx, chunks, &text, bitmaps, 1);
+    mtmd_bitmap_free(bitmap);
+    if (tokenize_rc != 0) {
+        mtmd_input_chunks_free(chunks);
+        throw_illegal_state(env, "could not tokenize the media (code " +
+                                     std::to_string(tokenize_rc) + ")");
+        return nullptr;
+    }
+
+    const size_t n_chunk_tokens = mtmd_helper_get_n_tokens(chunks);
+    llama_memory_clear(llama_get_memory(sense->ctx), true);
+
+    const int64_t t_encode = now_ms();
+    llama_pos n_past = 0;
+    const int32_t eval_rc = mtmd_helper_eval_chunks(
+            sense->mctx, sense->ctx, chunks, 0, 0, sense->n_batch, true, &n_past);
+    const int64_t encode_ms = now_ms() - t_encode;
+    mtmd_input_chunks_free(chunks);
+    if (eval_rc != 0) {
+        throw_illegal_state(env, "the encoder failed (code " + std::to_string(eval_rc) + ")");
+        return nullptr;
+    }
+
+    llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
+    sparams.no_perf = true;
+    llama_sampler * sampler = llama_sampler_chain_init(sparams);
+    llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+
+    llama_batch_ext * batch = llama_batch_ext_init(sense->ctx);
+    std::string generated;
+    std::string pending;
+    int n_generated = 0;
+    const int limit = max_tokens > 0 ? max_tokens : 256;
+    const int64_t t_decode = now_ms();
+
+    while (n_generated < limit) {
+        if (sense->cancel.load()) {
+            break;
+        }
+        const llama_token token = llama_sampler_sample(sampler, sense->ctx, -1);
+        if (llama_vocab_is_eog(sense->vocab, token)) {
+            break;
+        }
+        char piece[256];
+        const int32_t n_piece = llama_token_to_piece(
+                sense->vocab, token, piece, sizeof(piece), 0, true);
+        if (n_piece > 0) {
+            pending.append(piece, static_cast<size_t>(n_piece));
+        }
+        ++n_generated;
+
+        llama_batch_ext_clear(batch);
+        const int32_t idx = llama_batch_ext_add_token(batch, 0, token);
+        if (idx < 0) {
+            LOGE("sense: batch refused a token");
+            break;
+        }
+        const llama_pos pos = n_past;
+        llama_batch_ext_set_pos(batch, idx, &pos);
+        llama_batch_ext_set_output_logits(batch, idx, true);
+        if (llama_process(sense->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            LOGE("sense: decode failed");
+            break;
+        }
+        ++n_past;
+    }
+    const int64_t decode_ms = now_ms() - t_decode;
+
+    generated = utf8_sanitize(pending);
+    llama_batch_ext_free(batch);
+    llama_sampler_free(sampler);
+
+    if (stats_out != nullptr) {
+        const int len = env->GetArrayLength(stats_out);
+        const jint stats[4] = {
+                static_cast<jint>(n_chunk_tokens),
+                n_generated,
+                static_cast<jint>(encode_ms),
+                static_cast<jint>(decode_ms),
+        };
+        env->SetIntArrayRegion(stats_out, 0, len < 4 ? len : 4, stats);
+    }
+
+    LOGI("sense: %zu prompt tokens, %d generated, encode %lld ms, decode %lld ms",
+         n_chunk_tokens, n_generated, static_cast<long long>(encode_ms),
+         static_cast<long long>(decode_ms));
+    return env->NewStringUTF(generated.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_cycleuser_assistant_llm_SenseNative_nativeSenseCancel(JNIEnv *, jclass, jlong handle) {
+    Sense * sense = reinterpret_cast<Sense *>(handle);
+    if (sense != nullptr) {
+        sense->cancel.store(true);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_cycleuser_assistant_llm_SenseNative_nativeSenseFree(JNIEnv *, jclass, jlong handle) {
+    Sense * sense = reinterpret_cast<Sense *>(handle);
+    if (sense == nullptr) {
+        return;
+    }
+    {
+        // Release under the lock, but do not destroy the mutex while holding it.
+        std::lock_guard<std::mutex> guard(sense->mailbox);
+        sense_clear(sense);
+    }
+    delete sense;
 }
 
 }  // extern "C"

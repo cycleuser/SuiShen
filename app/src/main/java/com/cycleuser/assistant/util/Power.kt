@@ -96,14 +96,17 @@ object Power {
             append(allowedCoreCount())
             append(" usable)")
             if (confined()) {
-                // Not an error: it is what Android does to every app that is not
-                // on screen. Worth saying out loud because it costs a factor of
-                // ten in tokens per second.
+                // Not an error, and not always for the reason you would guess:
+                // the cpuset follows visibility, power state and the vendor's own
+                // ideas, and a withheld fast core costs several times the token
+                // rate. So the wording stays descriptive, and the engine plans
+                // again on every generation instead of trusting this line.
                 val withheld = withheldCores()
                 append("  <- cpu ")
                 append(withheld.ifBlank { "?" })
-                append(" withheld from this process: it is not the visible app.")
-                append(" Keep the assistant service running to get it back.")
+                append(" is not available to this process right now; the cpuset")
+                append(" moves with visibility and power state, so every")
+                append(" generation is planned against what the kernel allows.")
             }
         }
     }

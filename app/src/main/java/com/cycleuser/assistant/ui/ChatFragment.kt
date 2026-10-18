@@ -1,6 +1,9 @@
 package com.cycleuser.assistant.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.view.LayoutInflater
@@ -19,10 +22,15 @@ import com.cycleuser.assistant.R
 import com.cycleuser.assistant.agent.AgentRuntime
 import com.cycleuser.assistant.agent.AgentState
 import com.cycleuser.assistant.databinding.FragmentChatBinding
+import com.cycleuser.assistant.llm.AudioRecorder
+import com.cycleuser.assistant.llm.SenseEngine
+import com.cycleuser.assistant.util.AppLog
 import com.cycleuser.assistant.util.Prefs
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The conversation.
@@ -40,6 +48,10 @@ class ChatFragment : Fragment() {
     private var job: Job? = null
     private var dialog: androidx.appcompat.app.AlertDialog? = null
 
+    /** Kept between taps so a second tap can stop the same recording. */
+    private var recorder: AudioRecorder? = null
+    private var senseJob: Job? = null
+
     private val voiceLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -52,6 +64,13 @@ class ChatFragment : Fragment() {
             binding.inputText.setText(spoken)
             send()
         }
+    }
+
+    private companion object {
+        /** Picked by hand because the photo picker's launcher registration does not
+         *  survive a restored instance state, and it threw on the first tap after
+         *  a crash. A document picker has no such state and needs no permission. */
+        const val REQUEST_IMAGE = 4711
     }
 
     override fun onCreateView(
@@ -74,6 +93,7 @@ class ChatFragment : Fragment() {
         binding.sendButton.setOnClickListener { send() }
         binding.stopButton.setOnClickListener { AgentRuntime.cancel() }
         binding.micButton.setOnClickListener { listen() }
+        binding.imageButton.setOnClickListener { pickImage() }
         binding.inputText.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 send()
@@ -187,14 +207,183 @@ class ChatFragment : Fragment() {
         binding.inputText.setText("")
     }
 
+    /**
+     * The microphone.
+     *
+     * With a sensory model installed this records here and transcribes here: the
+     * samples go through AudioRecord into the encoder, and nothing leaves the
+     * phone. Without one it falls back to the system recogniser, which is honest
+     * but is exactly the dependency this feature exists to remove.
+     *
+     * Tap to start, tap to stop. The first tap pays for loading the model, which
+     * is why the button goes busy and says so.
+     */
     private fun listen() {
+        val active = recorder
+        if (active != null && active.isRecording) {
+            finishRecording(active)
+            return
+        }
+        if (!prefs.hasEars) {
+            listenWithSystem()
+            return
+        }
+        val rec = recorder ?: AudioRecorder().also { recorder = it }
+        if (!rec.canRecord()) {
+            toast(getString(R.string.chat_mic_no_mic))
+            return
+        }
+        senseJob = viewLifecycleOwner.lifecycleScope.launch {
+            binding.micButton.isEnabled = false
+            binding.micButton.alpha = 0.4f
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    SenseEngine.ensureLoaded(requireContext(), prefs, SenseEngine.Slot.EARS)
+                }
+                if (!info.audio) {
+                    toast(getString(R.string.chat_mic_model_deaf))
+                    return@launch
+                }
+                if (!rec.start()) {
+                    toast(getString(R.string.chat_mic_no_mic))
+                    return@launch
+                }
+                binding.micButton.alpha = 1f
+                binding.micButton.setColorFilter(0xFFE53935.toInt())
+                toast(getString(R.string.chat_mic_listening))
+            } catch (t: Throwable) {
+                AppLog.e("chat", "could not start listening", t)
+                toast(t.message ?: getString(R.string.chat_mic_failed))
+            } finally {
+                binding.micButton.isEnabled = true
+                if (recorder?.isRecording != true) binding.micButton.alpha = 1f
+            }
+        }
+    }
+
+    private fun finishRecording(rec: AudioRecorder) {
+        val pcm = rec.stop()
+        binding.micButton.clearColorFilter()
+        binding.micButton.alpha = 0.4f
+        if (pcm.isEmpty()) {
+            binding.micButton.alpha = 1f
+            toast(getString(R.string.chat_mic_silence))
+            return
+        }
+        senseJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    SenseEngine.transcribe(requireContext(), prefs, pcm, 16000)
+                }
+                if (result.text.isBlank()) {
+                    toast(getString(R.string.chat_mic_nothing))
+                } else {
+                    appendToInput(result.text)
+                }
+            } catch (t: Throwable) {
+                AppLog.e("chat", "transcription failed", t)
+                toast(t.message ?: getString(R.string.chat_mic_failed))
+            } finally {
+                binding.micButton.alpha = 1f
+            }
+        }
+    }
+
+    /** The old path, kept so the app is not useless before the model is installed. */
+    private fun listenWithSystem() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.chat_mic))
         }
         runCatching { voiceLauncher.launch(intent) }
-            .onFailure { toast("No speech recognition app available.") }
+            .onFailure { toast(getString(R.string.chat_mic_no_system)) }
     }
+
+    /**
+     * Puts the words in the input box instead of sending them.
+     *
+     * Dictation that sends itself is how you end up with the agent acting on a
+     * misheard sentence; leaving the text editable costs one tap and keeps the
+     * user in charge.
+     */
+    private fun appendToInput(text: String) {
+        val current = binding.inputText.text?.toString().orEmpty()
+        val merged = when {
+            current.isBlank() -> text
+            text.isBlank() -> current
+            else -> "$current $text"
+        }
+        binding.inputText.setText(merged)
+        binding.inputText.setSelection(merged.length)
+    }
+
+    /** Decodes the picked picture and lets the sensory model read it. */
+    private fun readImage(uri: Uri) {
+        val context = requireContext()
+        if (!prefs.hasEyes) {
+            toast(getString(R.string.chat_image_needs_model))
+            return
+        }
+        senseJob = viewLifecycleOwner.lifecycleScope.launch {
+            binding.imageButton.isEnabled = false
+            binding.imageButton.alpha = 0.4f
+            binding.streamingCard.isVisible = true
+            binding.streamingText.text = getString(R.string.chat_image_reading)
+            try {
+                val bitmap = withContext(Dispatchers.IO) { decode(uri) }
+                if (bitmap == null) {
+                    toast(getString(R.string.chat_image_failed))
+                    return@launch
+                }
+                val result = withContext(Dispatchers.IO) {
+                    SenseEngine.look(
+                        context,
+                        prefs,
+                        bitmap,
+                        getString(R.string.chat_image_instruction),
+                    )
+                }
+                bitmap.recycle()
+                if (result.text.isBlank()) {
+                    toast(getString(R.string.chat_image_failed))
+                } else {
+                    appendToInput(result.text)
+                }
+            } catch (t: Throwable) {
+                AppLog.e("chat", "image reading failed", t)
+                toast(t.message ?: getString(R.string.chat_image_failed))
+            } finally {
+                binding.streamingCard.isVisible = false
+                binding.imageButton.isEnabled = true
+                binding.imageButton.alpha = 1f
+            }
+        }
+    }
+
+    private fun pickImage() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        runCatching { startActivityForResult(intent, REQUEST_IMAGE) }
+            .onFailure { toast(getString(R.string.chat_image_failed)) }
+    }
+
+    @Deprecated("startActivityForResult keeps the picker independent of the state restore")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_IMAGE && resultCode == android.app.Activity.RESULT_OK) {
+            data?.data?.let { readImage(it) }
+        }
+    }
+
+    private fun decode(uri: Uri): Bitmap? = runCatching {
+        val source = ImageDecoder.createSource(requireContext().contentResolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            decoder.isMutableRequired = false
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }.getOrNull()
 
     private fun scrollToBottom() {
         binding.messages.post {
@@ -211,6 +400,10 @@ class ChatFragment : Fragment() {
         dialog?.dismiss()
         dialog = null
         job = null
+        senseJob?.cancel()
+        senseJob = null
+        recorder?.cancel()
+        recorder = null
         _binding = null
         super.onDestroyView()
     }

@@ -110,4 +110,56 @@
     <string name="common_no">否</string>
     <string name="common_missing">未授权</string>
     <string name="common_granted">已授权</string>
+
+    <string name="models_search_header">搜索模型库</string>
+    <string name="models_search_hint">输入关键词（qwen3.5、gemma、LFM2.5）或 owner/repo。只有点了搜索才联网，而且只连你选的那个站点。</string>
+    <string name="models_search_query">搜索关键词</string>
+    <string name="models_search_action">搜索</string>
+    <string name="models_search_busy">正在搜索……</string>
+    <string name="models_search_empty">没有匹配结果。少写几个字，或关掉“只看 GGUF”。</string>
+    <string name="models_search_gguf_only">只看 GGUF</string>
+    <string name="models_search_failed">搜索失败：%1$s</string>
+    <string name="models_search_no_files">该仓库里没有 .gguf 文件。</string>
+    <string name="models_search_files_title">%1$s — 选择文件</string>
+    <string name="models_search_loading_files">正在列出文件……</string>
+    <string name="models_search_result_meta">下载 %1$s · 赞 %2$s · %3$s</string>
+    <string name="hub_modelscope">魔搭 ModelScope</string>
+    <string name="hub_hf_mirror">HF 镜像</string>
+    <string-array name="hub_sorts">
+        <item>按下载量</item>
+        <item>按点赞</item>
+        <item>最近更新</item>
+        <item>按名称</item>
+    </string-array>
+
+    <string name="chat_image">看图</string>
+    <string name="chat_mic_no_mic">这台手机没有可用的麦克风。</string>
+    <string name="chat_mic_model_deaf">当前感知模型不能听音频。</string>
+    <string name="chat_mic_listening">正在听 —— 再点一下结束</string>
+    <string name="chat_mic_failed">这段没能转写出来。</string>
+    <string name="chat_mic_silence">这段录音是静音。</string>
+    <string name="chat_mic_nothing">没有识别出内容。</string>
+    <string name="chat_mic_no_system">没有可用的系统语音识别，也没有安装本地感知模型。</string>
+    <string name="chat_image_needs_model">请先在“模型”里安装一个感知模型。</string>
+    <string name="chat_image_reading">正在本地读图……</string>
+    <string name="chat_image_failed">这张图没能读出来。</string>
+    <string name="chat_image_instruction">把图中所有文字原样写出来，再用一句话说明这是什么。不要解释，不要用列表。</string>
+
+    <string name="models_sense_header">听与看</string>
+    <string name="models_sense_hint">能接收语音或图片的模型。只在你使用时才装进内存，听到看到的都不会离开手机。</string>
+    <string name="sense_state_active">正在使用 · %1$s</string>
+    <string name="sense_state_installed">已安装 · %1$s</string>
+    <string name="sense_state_missing">需要下载 %1$s</string>
+
+    <string name="models_download_busy">已经有下载在进行了。</string>
+    <string name="sense_ready_hint">准备好了。麦克风和看图按钮现在都在本机运行。</string>
+    <string name="sense_selected">已选用 %1$s 负责听和看。</string>
+
+    <string name="sense_use_ears">用作耳朵</string>
+    <string name="sense_use_eyes">用作眼睛</string>
 </resources>
+
+
+
+
+

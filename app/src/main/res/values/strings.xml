@@ -116,4 +116,56 @@
     <string name="common_no">No</string>
     <string name="common_missing">missing</string>
     <string name="common_granted">granted</string>
+
+    <string name="models_search_header">Search the hubs</string>
+    <string name="models_search_hint">Type a word (qwen3.5, gemma, LFM2.5) or an owner/repo. The phone only goes online when you tap Search, and only to the host you picked.</string>
+    <string name="models_search_query">Search term</string>
+    <string name="models_search_action">Search</string>
+    <string name="models_search_busy">Searching…</string>
+    <string name="models_search_empty">Nothing matched. Try fewer words, or turn off “GGUF only”.</string>
+    <string name="models_search_gguf_only">GGUF only</string>
+    <string name="models_search_failed">Search failed: %1$s</string>
+    <string name="models_search_no_files">No .gguf files in that repository.</string>
+    <string name="models_search_files_title">%1$s — pick a file</string>
+    <string name="models_search_loading_files">Listing files…</string>
+    <string name="models_search_result_meta">↓ %1$s · ♥ %2$s · %3$s</string>
+    <string name="hub_modelscope">ModelScope</string>
+    <string name="hub_hf_mirror">HF mirror</string>
+    <string-array name="hub_sorts">
+        <item>Most downloaded</item>
+        <item>Most liked</item>
+        <item>Recently updated</item>
+        <item>By name</item>
+    </string-array>
+
+    <string name="chat_image">Look at a picture</string>
+    <string name="chat_mic_no_mic">No usable microphone on this phone.</string>
+    <string name="chat_mic_model_deaf">The sensory model on this phone cannot hear audio.</string>
+    <string name="chat_mic_listening">Listening — tap again to stop</string>
+    <string name="chat_mic_failed">Could not transcribe that.</string>
+    <string name="chat_mic_silence">That recording was silence.</string>
+    <string name="chat_mic_nothing">Nothing was transcribed.</string>
+    <string name="chat_mic_no_system">No speech recognition app available, and no on-device sensory model is installed.</string>
+    <string name="chat_image_needs_model">Install a sensory model in Models first.</string>
+    <string name="chat_image_reading">Reading the picture on this phone…</string>
+    <string name="chat_image_failed">Could not read that picture.</string>
+    <string name="chat_image_instruction">Write down every piece of text in this image, then one short line describing what it is. No commentary, no markdown.</string>
+
+    <string name="models_sense_header">Hearing and seeing</string>
+    <string name="models_sense_hint">Models that take audio or pictures. They are only loaded while you use them, and nothing they hear or see leaves the phone.</string>
+    <string name="sense_state_active">in use · %1$s</string>
+    <string name="sense_state_installed">installed · %1$s</string>
+    <string name="sense_state_missing">needs %1$s</string>
+
+    <string name="models_download_busy">A download is already running.</string>
+    <string name="sense_ready_hint">Ready. The microphone and the picture button now work on this phone.</string>
+    <string name="sense_selected">Using %1$s for hearing and seeing.</string>
+
+    <string name="sense_use_ears">Use for hearing</string>
+    <string name="sense_use_eyes">Use for seeing</string>
 </resources>
+
+
+
+
+

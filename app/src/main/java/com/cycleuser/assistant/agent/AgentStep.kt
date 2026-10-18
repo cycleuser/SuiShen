@@ -83,15 +83,32 @@ data class AgentStep(
                 ?: obj.optJSONObject("parameters")
                 ?: JSONObject()
 
-            if (final == null && tool == null) return null
+            if (final == null && tool == null) {
+                // Measured on LFM2.5-350M: told to greet the user it answers
+                // {"thought":"Hello! What can I get for you?","final":""}. The
+                // words are there, in the wrong key. Saying what it actually
+                // wrote beats an empty bubble, and beats a retry that gets the
+                // same thing twice.
+                if (thought.isNotBlank()) {
+                    return AgentStep(thought, null, Args(JSONObject()), thought)
+                }
+                return null
+            }
             return AgentStep(thought, tool, Args(args), final)
         }
 
         private fun pickFinal(obj: JSONObject): String? {
             for (key in listOf("final", "answer", "response", "reply", "result")) {
                 if (obj.has(key)) {
-                    val value = obj.optString(key)
-                    if (value.isNotBlank() && !value.equals("null", true)) return value
+                    // Only a real JSON string counts. A model that answers
+                    // {"final":true} or {"final":null} has not answered, and
+                    // optString() would happily hand back "true" as a reply.
+                    val value = obj.opt(key) as? String ?: continue
+                    if (value.isNotBlank() && !value.equals("null", true) &&
+                        !value.equals("none", true) && !value.equals("undefined", true)
+                    ) {
+                        return value
+                    }
                 }
             }
             return null

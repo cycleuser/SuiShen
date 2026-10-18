@@ -229,6 +229,49 @@ and `adb shell am start-foreground-service` cannot reach a non-exported service.
 * An in-process ring buffer (`AppLog`) shown in the Control tab and appended to by
   the self-test, so a report contains the sequence that led to a failure.
 
+## Hearing and seeing (libmtmd)
+
+Audio and pictures do not go through the agent's context. They go through a
+second model, loaded on demand, with an encoder in front of it:
+
+```
+AudioRecord (16 kHz mono PCM16)          Bitmap (max 1024 px on the long edge)
+        |                                              |
+        v                                              v
+  float samples in [-1, 1]                      RGB bytes, w*h*3
+        |                                              |
+        +------------------+---------------------------+
+                           v
+   mtmd_bitmap_init_from_audio   /   mtmd_bitmap_init
+                           |
+                    mtmd_tokenize  (media marker in the templated prompt)
+                           |
+              mtmd_helper_eval_chunks  ->  llama_process
+                           |
+                    greedy decode, 256 tokens
+```
+
+* **`libmtmd` is compiled into the same .so** (`LLAMA_BUILD_MTMD=ON`, standalone
+  mode: it links `llama` and `ggml` but not `llama-common`, which is what makes it
+  usable from an app). The APK's native library went from 52 MB to 70 MB.
+* **The handle is separate from the agent's.** `SenseEngine` loads the pair only
+  when the microphone or the picture button is pressed, and `nativeSenseFree`
+  gives the memory back afterwards. Loading a 3.4 GB pair takes about 2.1 s from
+  flash on this phone.
+* **Two slots, not one.** `ears` (audio) and `eyes` (vision) are different files
+  with different encoders; no phone-sized model does both well. Prefs keeps both
+  paths and the Models tab shows which pair is in use.
+* **Templates.** The agent's engine uses `llama_chat_apply_template`, which only
+  knows a fixed list of templates. Gemma 4's template is Jinja, so
+  `prompt_format = 1` writes its four-line turn format by hand *without* the
+  `<|think|>` tag: with thinking enabled the same sentence took 33 s and hundreds
+  of tokens before the transcript. ChatML models go through the C API with an
+  optional forced assistant prefix (`转写：`), which stops them answering instead of
+  transcribing.
+* **Measured, on this phone.** Ears: 4.1 s of Chinese speech -> 12 tokens in
+  14.6 s (encode 13.0 s). Eyes: one 720x1280 screenshot -> 61 tokens in 46 s
+  (encode 42.8 s). The encoder, not the language model, is the cost.
+
 ## The self-test
 
 `scripts/selftest.sh`, or the button in the Control tab. Each stage is
@@ -264,3 +307,9 @@ declines to use a tool as a **warning**, not a failure.
 * The notification list is only what arrived since the listener connected.
 * Screen reading on the lock screen returns nothing: Google hides the keyguard
   tree from accessibility, and no code in this app changes that.
+* The vision encoder is the bottleneck, not the model: 42 s of the 46 s a
+  screenshot takes is `mtmd_helper_eval_chunks`. Fewer image tokens would be
+  faster and would lose the small text, which is the whole point of reading a
+  screen.
+* Gemma 4's memory footprint while listening is about 3.4 GB of mapped weights.
+  It fits this phone comfortably and would be tight on a 6 GB device.

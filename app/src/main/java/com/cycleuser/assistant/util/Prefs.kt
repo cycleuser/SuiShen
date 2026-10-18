@@ -17,6 +17,38 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_MODEL, null)
         set(value) = sp.edit().putString(KEY_MODEL, value).apply()
 
+    /*
+     * Two pairs, not one: hearing and seeing are different models with different
+     * encoders, and a phone-sized model that does both well does not exist yet.
+     *
+     * Each pair is (weights, encoder) because neither file is usable alone: the
+     * GGUF holds the language model, the mmproj holds the audio or vision tower.
+     */
+
+    var earsModelPath: String?
+        get() = sp.getString(KEY_EARS_MODEL, null)
+        set(value) = sp.edit().putString(KEY_EARS_MODEL, value).apply()
+
+    var earsMmprojPath: String?
+        get() = sp.getString(KEY_EARS_MMPROJ, null)
+        set(value) = sp.edit().putString(KEY_EARS_MMPROJ, value).apply()
+
+    var eyesModelPath: String?
+        get() = sp.getString(KEY_EYES_MODEL, null)
+        set(value) = sp.edit().putString(KEY_EYES_MODEL, value).apply()
+
+    var eyesMmprojPath: String?
+        get() = sp.getString(KEY_EYES_MMPROJ, null)
+        set(value) = sp.edit().putString(KEY_EYES_MMPROJ, value).apply()
+
+    /** True when some model on this phone can be asked to listen. */
+    val hasEars: Boolean
+        get() = !earsModelPath.isNullOrBlank() && !earsMmprojPath.isNullOrBlank()
+
+    /** True when some model on this phone can be asked to look. */
+    val hasEyes: Boolean
+        get() = !eyesModelPath.isNullOrBlank() && !eyesMmprojPath.isNullOrBlank()
+
     /** Context window handed to llama.cpp. */
     var nCtx: Int
         get() = sp.getInt(KEY_CTX, 4096)
@@ -124,6 +156,10 @@ class Prefs(context: Context) {
 
     companion object {
         private const val KEY_MODEL = "model_path"
+        private const val KEY_EARS_MODEL = "ears_model_path"
+        private const val KEY_EARS_MMPROJ = "ears_mmproj_path"
+        private const val KEY_EYES_MODEL = "eyes_model_path"
+        private const val KEY_EYES_MMPROJ = "eyes_mmproj_path"
         private const val KEY_CTX = "n_ctx"
         private const val KEY_THREADS = "n_threads"
         private const val KEY_BATCH = "n_batch"

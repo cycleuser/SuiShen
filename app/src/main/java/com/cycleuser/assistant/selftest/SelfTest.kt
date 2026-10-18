@@ -17,6 +17,8 @@ import com.cycleuser.assistant.llm.LlamaNative
 import com.cycleuser.assistant.llm.ModelFacts
 import com.cycleuser.assistant.llm.ModelManager
 import com.cycleuser.assistant.llm.SamplingParams
+import com.cycleuser.assistant.llm.SenseEngine
+import com.cycleuser.assistant.llm.Wav
 import com.cycleuser.assistant.service.AgentService
 import com.cycleuser.assistant.ui.Permissions
 import com.cycleuser.assistant.util.AppLog
@@ -390,8 +392,30 @@ object SelfTest {
         }
 
         // ---------------------------------------------------------------- 9
+        //
+        // Hearing and seeing are separate models, so they are separate stages. Each
+        // one needs media, which adb can drop into the app's external directory:
+        //   sense-test.wav  16-bit PCM, usually 16 kHz mono
+        //   sense-test.png  a screenshot worth reading
+        // Without the file the stage still measures the load, which is the part
+        // most likely to break after a model update.
+        val senseDir = context.getExternalFilesDir(null)
+        val senseWav = senseDir?.let { File(it, "sense-test.wav") }
+        val sensePng = senseDir?.let { File(it, "sense-test.png") }
+        emit(
+            senseStage(
+                context, prefs, SenseEngine.Slot.EARS, "9a. ears (audio)", senseWav, sensePng,
+            )
+        )
+        emit(
+            senseStage(
+                context, prefs, SenseEngine.Slot.EYES, "9b. eyes (image)", senseWav, sensePng,
+            )
+        )
+
+        // --------------------------------------------------------------- 10
         if (!AgentRuntime.engine.isLoaded || modelPath == null) {
-            emit(Step("9. full agent round trip", "SKIP", "no model loaded"))
+            emit(Step("10. full agent round trip", "SKIP", "no model loaded"))
         } else {
             val before = AgentRuntime.items.value.size
             val started = System.currentTimeMillis()
@@ -409,7 +433,7 @@ object SelfTest {
             val timedOut = bounded.isSuccess && bounded.getOrNull() == null
             emit(
                 Step(
-                    "9. full agent round trip",
+                    "10. full agent round trip",
                     when {
                         timedOut || bounded.isFailure -> "FAIL"
                         answer.isNotBlank() -> "PASS"
@@ -467,6 +491,147 @@ object SelfTest {
      * two runs share a prompt so the second one reuses the KV cache and both
      * measure nothing but the decode-and-sample loop.
      */
+    /**
+     * Loads one sensory pair and runs it against whatever test media exists.
+     *
+     * Returns a [Step] rather than emitting, so the caller decides the order and
+     * the naming. A slot with no model selected is a SKIP, not a failure: the
+     * feature is optional.
+     */
+    private suspend fun senseStage(
+        context: Context,
+        prefs: Prefs,
+        slot: SenseEngine.Slot,
+        name: String,
+        wav: File?,
+        png: File?,
+    ): Step {
+        val configured = if (slot == SenseEngine.Slot.EARS) prefs.hasEars else prefs.hasEyes
+        val what = if (slot == SenseEngine.Slot.EARS) "hearing" else "seeing"
+        if (!configured) {
+            return Step(name, "SKIP", "no model selected for $what (Models tab → Hearing and seeing)")
+        }
+
+        val notes = StringBuilder()
+        val modelPath = if (slot == SenseEngine.Slot.EARS) prefs.earsModelPath else prefs.eyesModelPath
+        val mmprojPath = if (slot == SenseEngine.Slot.EARS) prefs.earsMmprojPath else prefs.eyesMmprojPath
+        notes.append("model: ").append(modelPath?.substringAfterLast('/'))
+            .append(" + ").append(mmprojPath?.substringAfterLast('/')).append('\n')
+
+        val started = System.currentTimeMillis()
+        val loaded = runCatching { SenseEngine.ensureLoaded(context, prefs, slot) }
+        val loadMs = System.currentTimeMillis() - started
+        val info = loaded.getOrNull()
+        notes.append("loaded in ").append(loadMs).append(" ms, audio=")
+            .append(info?.audio ?: false).append(", vision=").append(info?.vision ?: false)
+            .append(", rate=").append(info?.sampleRate ?: 0).append('\n')
+        var ok = loaded.isSuccess
+        if (loaded.isFailure) {
+            notes.append("error: ").append(loaded.exceptionOrNull()?.message).append('\n')
+        }
+
+        // Only the modality this slot was chosen for: calling the other one would
+        // swap the loaded pair mid-stage and report the wrong model's answer.
+        if (ok && slot == SenseEngine.Slot.EARS && info?.audio == true) {
+            if (wav != null && wav.isFile) {
+                val clip = runCatching { Wav.read(wav) }
+                if (clip.isFailure) {
+                    notes.append("audio: the wav could not be read (")
+                        .append(clip.exceptionOrNull()?.message).append(")\n")
+                } else {
+                    val c = clip.getOrThrow()
+                    val t0 = System.currentTimeMillis()
+                    val result = runCatching {
+                        withTimeoutOrNull(300_000L) {
+                            SenseEngine.transcribe(context, prefs, c.samples, c.sampleRate)
+                        }
+                    }
+                    val ms = System.currentTimeMillis() - t0
+                    val out = result.getOrNull()
+                    if (out == null) {
+                        ok = false
+                        notes.append("audio: ")
+                        val why = result.exceptionOrNull() ?: result.getOrNull()
+                        notes.append(if (why == null) "timed out after $ms ms" else why.toString())
+                        notes.append('\n')
+                    } else {
+                        notes.append("audio (").append(wav.name).append(", ")
+                            .append("%.1f".format(c.seconds)).append(" s): ")
+                            .append(oneLine(out.text, 300)).append('\n')
+                        notes.append("        encode ").append(out.encodeMs)
+                            .append(" ms, decode ").append(out.decodeMs)
+                            .append(" ms, ").append(out.tokens).append(" tokens, ")
+                            .append(ms).append(" ms total\n")
+                        if (out.text.isBlank()) {
+                            ok = false
+                            notes.append("audio: the model produced nothing\n")
+                        }
+                    }
+                }
+            } else {
+                notes.append("audio: skipped (no sense-test.wav in ")
+                    .append(senseDirOf(wav)).append(")\n")
+            }
+        } else if (ok && slot == SenseEngine.Slot.EARS) {
+            notes.append("audio: this model has no audio encoder\n")
+        }
+
+        if (ok && slot == SenseEngine.Slot.EYES && info?.vision == true) {
+            if (png != null && png.isFile) {
+                val decoded = runCatching {
+                    android.graphics.ImageDecoder.decodeBitmap(
+                        android.graphics.ImageDecoder.createSource(png)
+                    ) { decoder, _, _ ->
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }
+                if (decoded.isFailure) {
+                    notes.append("image: the png could not be decoded\n")
+                } else {
+                    val bitmap = decoded.getOrThrow()
+                    val t0 = System.currentTimeMillis()
+                    val result = runCatching {
+                        withTimeoutOrNull(300_000L) { SenseEngine.look(context, prefs, bitmap) }
+                    }
+                    val ms = System.currentTimeMillis() - t0
+                    val out = result.getOrNull()
+                    bitmap.recycle()
+                    if (out == null) {
+                        ok = false
+                        notes.append("image: ")
+                        val why = result.exceptionOrNull()
+                        notes.append(if (why == null) "timed out after $ms ms" else why.toString())
+                        notes.append('\n')
+                    } else {
+                        notes.append("image (").append(png.name).append("): ")
+                            .append(oneLine(out.text, 300)).append('\n')
+                        notes.append("        encode ").append(out.encodeMs)
+                            .append(" ms, decode ").append(out.decodeMs)
+                            .append(" ms, ").append(out.tokens).append(" tokens, ")
+                            .append(ms).append(" ms total\n")
+                        if (out.text.isBlank()) {
+                            ok = false
+                            notes.append("image: the model produced nothing\n")
+                        }
+                    }
+                }
+            } else {
+                notes.append("image: skipped (no sense-test.png)\n")
+            }
+        } else if (ok && slot == SenseEngine.Slot.EYES) {
+            notes.append("image: this model has no vision encoder\n")
+        }
+
+        if (loaded.isSuccess && info?.audio == false && info?.vision == false) {
+            ok = false
+            notes.append("the encoder supports neither audio nor images\n")
+        }
+        SenseEngine.unload()
+        return Step(name, if (ok) "PASS" else "FAIL", notes.toString().trimEnd())
+    }
+
+    private fun senseDirOf(file: File?): String = file?.parent ?: "-"
+
     private suspend fun speed(grammar: Boolean): Pair<String, String> {
         if (!AgentRuntime.engine.isLoaded) {
             return "SKIP" to "no model loaded"

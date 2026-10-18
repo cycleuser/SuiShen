@@ -58,6 +58,15 @@
         android:paddingBottom="8dp">
 
         <ImageButton
+            android:id="@+id/imageButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_image"
+            android:src="@drawable/ic_image"
+            app:tint="?attr/colorPrimary" />
+
+        <ImageButton
             android:id="@+id/micButton"
             android:layout_width="44dp"
             android:layout_height="44dp"

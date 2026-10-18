@@ -10,8 +10,8 @@ hood), ships a 219 MB built-in model so it works the moment you install it, and
 comes with a self-test that tells you, on your hardware, which part of the
 pipeline is broken when something is.
 
-Measured on a **moto g67 power 5G** (Android 15, 8 cores: 4&times;1.95 GHz +
-4&times;2.40 GHz) on 2026-10-18, with the bundled 350M model:
+Measured on a **moto g67 power 5G** (Android 15, 12 GB RAM, 8 cores:
+4&times;1.95 GHz + 4&times;2.40 GHz) on 2026-10-18, with the bundled 350M model:
 
 ```text
 model load          264 ms
@@ -20,6 +20,11 @@ end to end          19.3 tokens/s      (grammar on, i.e. agent mode)
 one agent round trip                    ~20 s  (question -> tool -> answer)
 self-test           no failures, 1 warning
 ```
+
+| Chat | Models | Control |
+| --- | --- | --- |
+| ![Chat](docs/screenshots/chat.png) | ![Models](docs/screenshots/models.png) | ![Control](docs/screenshots/control.png) |
+
 
 ## Why this exists
 
@@ -84,8 +89,8 @@ Settings has a button for each one and the Control tab shows which are live.
 
 | Tab | What it is |
 | --- | --- |
-| **Chat** | Talk to the model. Tool calls, the model's thought and the tool's result appear inline and are expandable. A microphone button dictates if a speech recogniser is installed. |
-| **Models** | The bundled model, the built-in catalogue, and any GGUF you point it at (Hugging Face, ModelScope, or a file already on the phone). |
+| **Chat** | Talk to the model. Tool calls, the model's thought and the tool's result appear inline and are expandable. The microphone and the picture button run on the phone itself once a sensory model is installed (see [Hearing and seeing](#hearing-and-seeing)). |
+| **Models** | The bundled model, the built-in catalogue, a search over ModelScope and the HF mirror, the sensory models, and any GGUF you point it at (a link, or a file already on the phone). |
 | **Control** | Live state of the accessibility service and notification listener, the whole tool catalogue, the self-test, and the log. |
 | **Settings** | Context size, threads, sampling, agent limits, whether calls and SMS are allowed at all, memory, and the log. |
 
@@ -96,6 +101,66 @@ There are **37 tools**: `ui_dump`, `tap`, `long_press`, `swipe`, `type_text`,
 `time_now`, `notifications_list`, `send_sms`, `call`, `contacts_search`,
 `remember`/`recall`/`forget` and more. [docs/TOOLS.md](docs/TOOLS.md) lists every
 one with its arguments and what it needs to work.
+
+## Searching a hub
+
+The Models tab searches two hubs, neither of which needs an account:
+
+| Hub | What the app asks it |
+| --- | --- |
+| ModelScope (魔搭) | `GET /openapi/v1/models?search=&sort=&page_size=` |
+| HF mirror | `GET /api/models?search=&filter=gguf&sort=` |
+
+Sort by downloads, likes, last update or name; "GGUF only" hides repositories that
+have no `.gguf` (the HF query asks for the `gguf` tag, the ModelScope results are
+filtered on the name and tags). Tapping a repository lists its `.gguf` files with
+real sizes, smallest quant first, and marks `mmproj` files as add-ons because they
+are not standalone models. One tap starts the same resumable downloader the
+catalogue uses, with ModelScope first and the HF mirror as the fallback.
+
+Two notes that came from probing rather than reading: ModelScope's parameter is
+`search=` (`query=`, `name=`, `keyword=` are silently ignored and the endpoint
+answers with the full, unsorted catalogue), and `direction=` is ignored too, so
+every sort is descending. A repository's own `file_size` is the whole repository -
+every quant in it - so the app takes sizes from the file listing instead.
+
+Nothing is fetched until you tap Search, and the request goes only to the hub you
+picked.
+
+## Hearing and seeing
+
+Speech and pictures are handled by local models, not by the system speech service:
+the microphone records PCM with `AudioRecord`, the audio encoder turns it into
+tokens, and the model writes down what it heard. The picture button does the same
+with pixels. Both models are optional, downloaded on demand, and loaded only while
+they are being used.
+
+| Slot | Model | Released | Size | Measured on this phone |
+| --- | --- | --- | --- | --- |
+| Ears | Gemma 4 E2B (Q4_0 + Q8 audio encoder) | 2026-04 | 3.40 GB | 4.1 s of Chinese speech to text in **14.7 s** (encode 13.2 s, 12 tokens) |
+| Ears, English only | LFM2.5-Audio 1.5B (Q4_0) | 2026-01 | 916 MB | 2.4 s per sentence on a laptop; Chinese comes out as pinyin |
+| Eyes | Qwen3.5 0.8B + its 205 MB vision encoder | 2026-03 | 737 MB | one 720x1280 screenshot read in **46 s** (encode 42.8 s, 61 tokens) |
+
+What "measured" means here: the self-test runs the installed pair against
+`sense-test.wav` and `sense-test.png`, which `adb` can drop into the app's external
+directory, and prints the transcript, the token counts and the timings into the
+report. Nothing in that table is an estimate, and the runs that produced it are the
+ones written up below.
+
+Things that are worth knowing before you download three gigabytes:
+
+* **Gemma writes Chinese in traditional characters** unless it is asked not to. The
+  app sends the transcription instruction in Chinese (`转写引擎…用简体中文`) and starts
+  the reply with `转写：`, which produced a correct simplified transcript where the
+  English instruction produced traditional characters and a homophone.
+* **Its chat template is not one llama.cpp's C API knows.** The rendered form is
+  four lines, so the app writes it out by hand and leaves out the `<|think|>` tag:
+  with thinking on, the same sentence took 33 s on a laptop and hundreds of tokens
+  before the transcript appeared.
+* **Qwen3.5 0.8B's `mmproj` is vision only.** Asking it to listen fails, and the
+  self-test says so instead of pretending.
+* Audio and pictures are never written to disk, never uploaded, and the sensory
+  models are freed from memory when the transcription returns.
 
 ## Requirements and setup details
 
@@ -147,8 +212,8 @@ it is a property of the weights and not of the pipeline: the same self-test runs
 model, and they all work.
 
 Load a bigger model and the same protocol should behave better; the catalogue
-includes LFM2.5-1.2B-Instruct and Qwen3-0.6B, and the app will happily load any
-GGUF you have. **That is a reasonable expectation, not a measurement I have made
+includes LFM2.5-1.2B-Instruct and Qwen3.5-0.8B (both 2026), and the app will
+happily load any GGUF you have. **That is a reasonable expectation, not a measurement I have made
 on this device** — the numbers in this README are all from the bundled 350M.
 Rule of thumb from what I have measured: below about 1B parameters expect a fast
 typist, above about 1.5B expect an assistant that actually uses its tools.
@@ -171,15 +236,28 @@ keyguard's node tree from accessibility; no code in this app can change that.
 **"`adb: failed to install ... INSTALL_FAILED_NO_MATCHING_SIGNATURES`.** The
 release APK and the debug APK are signed with different keys. Uninstall first.
 
-**"Model download fails."** The catalogue tries `hf-mirror.com` before
-`huggingface.co` and offers ModelScope as well, but a blocked network is a
-blocked network. `scripts/fetch_model.sh <owner/repo/file.gguf>` on the desktop
-and then drop the file in the app's models directory.
+**"Model download fails."** Downloads go to `modelscope.cn` first and
+`hf-mirror.com` second, so a blocked network is a blocked network.
+`scripts/fetch_model.sh <owner/repo/file.gguf>` on the desktop, then
+`adb push` the file into `/sdcard/Android/data/com.cycleuser.assistant/files/`
+and import it from the Models tab.
+
+**"The microphone opens the Google speech box."** No ears model is selected: the
+microphone falls back to `RecognizerIntent` so the button is not dead. Install one
+in Models → Hearing and seeing and the fallback disappears.
+
+**"Transcribing takes fifteen seconds."** It does. A 3.4 GB audio model on a
+mid-range phone is a fifteen-second operation, not a live dictation engine.
 
 ## Privacy
 
-Everything runs on the device. The only network requests are the ones you start
-by downloading a model. No analytics, no crash reporter, no telemetry.
+Everything runs on the device. The only network requests are the ones you start:
+downloading a model, or searching a hub. No analytics, no crash reporter, no
+telemetry, and no speech or image ever leaves the phone - the microphone is
+`AudioRecord` and the encoder is a local GGUF, not the system recogniser. (The
+recogniser is used as a fallback only when no ears model is installed, and the
+dialog for it is Google's, not ours.)
+
 `adb shell dumpsys` will tell you the same.
 
 ## Licence
