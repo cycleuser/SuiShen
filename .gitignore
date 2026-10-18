@@ -1,0 +1,34 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+app/build/
+app/.cxx/
+.cxx/
+captures/
+*.apk
+*.aab
+
+# Machine-specific paths (SDK location, keystore passwords)
+local.properties
+*.keystore
+*.jks
+
+# Vendored engine — fetched by scripts/setup_llama.sh, pinned in LLAMA_VERSION
+app/src/main/cpp/llama.cpp/
+
+# Model weights — fetched by scripts/fetch_model.sh or downloaded on the phone.
+# A GGUF in a git repo is a mistake: it is hundreds of megabytes and it has its
+# own licence to respect.
+app/src/main/assets/models/*.gguf
+app/src/main/assets/models/*.part
+
+# Screenshots and scratch files produced while testing
+.shots/
+*.log
+selftest-report.txt
+
+# Editors / OS
+.idea/
+*.iml
+.DS_Store

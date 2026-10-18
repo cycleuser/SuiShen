@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CycleUser</string>
+    <string name="app_tagline">在手机上自己跑的操控助手</string>
+
+    <string name="accessibility_service_label">CycleUser 手机控制</string>
+    <string name="accessibility_service_description">让本机运行的 CycleUser 模型读取屏幕内容，并代替你点击、滑动、输入和导航。数据不出设备：模型在本地推理，界面信息只在内存中交给它。</string>
+
+    <string name="tab_chat">对话</string>
+    <string name="tab_models">模型</string>
+    <string name="tab_capabilities">控制</string>
+    <string name="tab_settings">设置</string>
+
+    <string name="chat_input_hint">告诉 CycleUser 要做什么……</string>
+    <string name="chat_send">发送</string>
+    <string name="chat_stop">停止</string>
+    <string name="chat_clear">新对话</string>
+    <string name="chat_loading_model">正在加载模型……</string>
+    <string name="chat_no_model">尚未加载模型，请到「模型」页选择。</string>
+    <string name="chat_tokens_per_second">%1$.1f 词元/秒</string>
+    <string name="chat_step">第 %1$d 步</string>
+    <string name="chat_role_you">你</string>
+    <string name="chat_role_agent">CycleUser</string>
+    <string name="chat_role_tool">工具</string>
+    <string name="chat_thinking">思考中……</string>
+    <string name="chat_mic">语音输入</string>
+
+    <string name="models_local_header">已安装模型</string>
+    <string name="models_remote_header">一键下载</string>
+    <string name="models_bundled">内置</string>
+    <string name="models_active">使用中</string>
+    <string name="models_download">下载</string>
+    <string name="models_import">从存储导入 .gguf</string>
+    <string name="models_use">使用</string>
+    <string name="models_delete">删除</string>
+    <string name="models_empty">还没有 GGUF 模型。可在下方下载，或从存储导入。</string>
+    <string name="models_preparing_bundled">正在解包内置模型……</string>
+    <string name="models_custom_url">粘贴 GGUF 链接（Hugging Face / ModelScope / 任意 HTTP）</string>
+    <string name="models_fetch_url">从链接下载</string>
+    <string name="models_downloading">正在下载 %1$s…… %2$d%%</string>
+    <string name="models_download_failed">下载失败：%1$s</string>
+    <string name="models_size">%1$s</string>
+
+    <string name="caps_header">允许助手碰哪些东西</string>
+    <string name="caps_accessibility">屏幕控制（无障碍服务）</string>
+    <string name="caps_accessibility_desc">点击、滑动、输入、读屏都靠它。</string>
+    <string name="caps_notifications">通知读取权限</string>
+    <string name="caps_notifications_desc">让助手读取和清掉通知。</string>
+    <string name="caps_overlay">悬浮球</string>
+    <string name="caps_overlay_desc">在任何应用里叫出助手。</string>
+    <string name="caps_write_settings">修改系统设置</string>
+    <string name="caps_write_settings_desc">亮度、息屏时间等系统值。</string>
+    <string name="caps_runtime">运行时权限</string>
+    <string name="caps_runtime_desc">电话、短信、联系人、麦克风、定位。</string>
+    <string name="caps_battery">忽略电池优化</string>
+    <string name="caps_battery_desc">避免长时间本地推理被系统冻结。</string>
+    <string name="caps_grant">去授权</string>
+    <string name="caps_granted">已授权</string>
+    <string name="caps_open_settings">打开设置</string>
+    <string name="caps_status_header">运行状态</string>
+
+    <string name="settings_model_header">模型</string>
+    <string name="settings_ctx">上下文长度（词元）</string>
+    <string name="settings_threads">CPU 线程数（0 为自动）</string>
+    <string name="settings_batch">批大小</string>
+    <string name="settings_temperature">温度</string>
+    <string name="settings_top_k">Top-k</string>
+    <string name="settings_max_steps">每轮最多工具步数</string>
+    <string name="settings_grammar">用 JSON 语法约束输出</string>
+    <string name="settings_grammar_desc">保证工具调用一定能解析；关掉可以看到模型原始输出。</string>
+    <string name="settings_system_prompt">系统提示词</string>
+    <string name="settings_system_prompt_desc">追加到内置的助手指令之后。</string>
+    <string name="settings_tts">朗读回复</string>
+    <string name="settings_reset">恢复默认</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_saved">已保存</string>
+
+    <string name="service_channel_name">助手会话</string>
+    <string name="service_title">CycleUser 正在运行</string>
+    <string name="service_text">本机模型已就绪</string>
+    <string name="service_stop">停止</string>
+
+    <string name="bubble_hint">问 CycleUser</string>
+
+    <string name="caps_test_tools">测试工具（不需要模型）</string>
+    <string name="caps_selftest">跑完整自检</string>
+    <string name="caps_show_log">查看日志</string>
+    <string name="caps_preparing">准备中……</string>
+    <string name="caps_tap_to_fix">点这里去修</string>
+    <string name="settings_show_tools">在对话里显示工具调用</string>
+    <string name="settings_confirm_risky">拨号和发短信前先问我</string>
+    <string name="settings_comm_tools">允许电话、短信、联系人工具</string>
+    <string name="settings_keep_service">后台保持模型常驻</string>
+    <string name="settings_verbose">详细日志</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_about_body">CycleUser %1$s \u2022 GPL-3.0\n一切都在本机运行：没有服务器，没有云，没有埋点。</string>
+    <string name="caps_grant_all">补齐权限</string>
+    <string name="models_active_marker">使用中</string>
+    <string name="chat_confirm_title">可以让 CycleUser 这么做吗？</string>
+    <string name="chat_confirm_allow">允许</string>
+    <string name="chat_confirm_deny">拒绝</string>
+    <string name="chat_need_model">请先在「模型」页选一个模型。</string>
+    <string name="chat_new_chat">新对话</string>
+    <string name="chat_role_note">系统</string>
+    <string name="selftest_running">正在自检……</string>
+    <string name="selftest_saved">自检结果已写入 %1$s</string>
+    <string name="caps_service_ok">前台服务</string>
+    <string name="caps_model_ok">模型</string>
+    <string name="common_yes">是</string>
+    <string name="common_no">否</string>
+    <string name="common_missing">未授权</string>
+    <string name="common_granted">已授权</string>
+</resources>

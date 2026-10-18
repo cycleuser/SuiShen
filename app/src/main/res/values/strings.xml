@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CycleUser</string>
+    <string name="app_tagline">On-device agent that drives your phone</string>
+
+    <string name="accessibility_service_label">CycleUser phone control</string>
+    <string name="accessibility_service_description">Lets the on-device CycleUser model read the screen and tap, scroll, type and navigate on your behalf. Nothing leaves the device: the model runs locally and the accessibility tree is only fed to it in memory.</string>
+
+    <string name="tab_chat">Chat</string>
+    <string name="tab_models">Models</string>
+    <string name="tab_capabilities">Control</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Chat -->
+    <string name="chat_input_hint">Tell CycleUser what to do…</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_clear">New chat</string>
+    <string name="chat_loading_model">Loading model…</string>
+    <string name="chat_no_model">No model loaded. Open the Models tab.</string>
+    <string name="chat_tokens_per_second">%1$.1f tok/s</string>
+    <string name="chat_step">Step %1$d</string>
+    <string name="chat_role_you">You</string>
+    <string name="chat_role_agent">CycleUser</string>
+    <string name="chat_role_tool">tool</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_mic">Voice input</string>
+
+    <!-- Models -->
+    <string name="models_local_header">Installed models</string>
+    <string name="models_remote_header">One-tap downloads</string>
+    <string name="models_bundled">bundled</string>
+    <string name="models_active">active</string>
+    <string name="models_download">Download</string>
+    <string name="models_import">Import .gguf from storage</string>
+    <string name="models_use">Use</string>
+    <string name="models_delete">Delete</string>
+    <string name="models_empty">No GGUF model yet. Download one below or import a file.</string>
+    <string name="models_preparing_bundled">Unpacking the bundled model…</string>
+    <string name="models_custom_url">Paste a GGUF URL (Hugging Face / ModelScope / any HTTP)</string>
+    <string name="models_fetch_url">Download from URL</string>
+    <string name="models_downloading">Downloading %1$s… %2$d%%</string>
+    <string name="models_download_failed">Download failed: %1$s</string>
+    <string name="models_size">%1$s</string>
+
+    <!-- Capabilities / permissions -->
+    <string name="caps_header">What the agent may touch</string>
+    <string name="caps_accessibility">Screen control (accessibility service)</string>
+    <string name="caps_accessibility_desc">Required for tap / swipe / type / read screen.</string>
+    <string name="caps_notifications">Notification access</string>
+    <string name="caps_notifications_desc">Lets the agent read and dismiss notifications.</string>
+    <string name="caps_overlay">Floating bubble</string>
+    <string name="caps_overlay_desc">Summon the agent from any app.</string>
+    <string name="caps_write_settings">Change system settings</string>
+    <string name="caps_write_settings_desc">Brightness, timeout and other system values.</string>
+    <string name="caps_runtime">Runtime permissions</string>
+    <string name="caps_runtime_desc">Phone, SMS, contacts, microphone, location.</string>
+    <string name="caps_battery">Ignore battery optimisation</string>
+    <string name="caps_battery_desc">Stops the system from freezing long local generations.</string>
+    <string name="caps_grant">Grant</string>
+    <string name="caps_granted">Granted</string>
+    <string name="caps_open_settings">Open settings</string>
+    <string name="caps_status_header">Runtime status</string>
+
+    <!-- Settings -->
+    <string name="settings_model_header">Model</string>
+    <string name="settings_ctx">Context window (tokens)</string>
+    <string name="settings_threads">CPU threads (0 = pick automatically)</string>
+    <string name="settings_batch">Batch size</string>
+    <string name="settings_temperature">Temperature</string>
+    <string name="settings_top_k">Top-k</string>
+    <string name="settings_max_steps">Max tool steps per turn</string>
+    <string name="settings_grammar">Constrain output with a JSON grammar</string>
+    <string name="settings_grammar_desc">Guarantees parseable tool calls. Turn off to see raw model text.</string>
+    <string name="settings_system_prompt">System prompt</string>
+    <string name="settings_system_prompt_desc">Appended to the built-in agent instructions.</string>
+    <string name="settings_tts">Speak replies out loud</string>
+    <string name="settings_reset">Reset to defaults</string>
+    <string name="settings_about">About</string>
+    <string name="settings_saved">Saved</string>
+
+    <!-- Service -->
+    <string name="service_channel_name">Agent session</string>
+    <string name="service_title">CycleUser is running</string>
+    <string name="service_text">On-device model active</string>
+    <string name="service_stop">Stop</string>
+
+    <string name="bubble_hint">Ask CycleUser</string>
+
+    <!-- Extra labels used by the layouts -->
+    <string name="caps_test_tools">Test the tools (no model needed)</string>
+    <string name="caps_selftest">Run the full self-test</string>
+    <string name="caps_show_log">Show the log</string>
+    <string name="caps_preparing">preparing…</string>
+    <string name="caps_tap_to_fix">tap to fix</string>
+    <string name="settings_show_tools">Show tool calls in the chat</string>
+    <string name="settings_confirm_risky">Ask me before calls and SMS</string>
+    <string name="settings_comm_tools">Allow phone, SMS and contacts tools</string>
+    <string name="settings_keep_service">Keep the model loaded in the background</string>
+    <string name="settings_verbose">Verbose logging</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_about_body">CycleUser %1$s \u2022 GPL-3.0\nEverything runs on this device. No server, no cloud, no telemetry.</string>
+    <string name="caps_grant_all">Grant missing permissions</string>
+    <string name="models_active_marker">active</string>
+    <string name="chat_confirm_title">May CycleUser do this?</string>
+    <string name="chat_confirm_allow">Allow</string>
+    <string name="chat_confirm_deny">Deny</string>
+    <string name="chat_need_model">Pick a model in the Models tab first.</string>
+    <string name="chat_new_chat">New chat</string>
+    <string name="chat_role_note">system</string>
+    <string name="selftest_running">Running self-test…</string>
+    <string name="selftest_saved">Self-test written to %1$s</string>
+    <string name="caps_service_ok">Agent service</string>
+    <string name="caps_model_ok">Model</string>
+    <string name="common_yes">Yes</string>
+    <string name="common_no">No</string>
+    <string name="common_missing">missing</string>
+    <string name="common_granted">granted</string>
+</resources>

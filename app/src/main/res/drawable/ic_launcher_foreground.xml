@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The cube sits inside the 72dp safe zone: 30..78 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 78,44v28L54,86 30,72V44L54,30zM54,37.6 70.8,47.4 54,57.2 37.2,47.4 54,37.6zM37,53.5l14,8.1v15.6l-14,-8.1V53.5zM57,77.2V61.6l14,-8.1v15.6L57,77.2z" />
+    <path
+        android:fillColor="#B8F0DC"
+        android:pathData="M54,37.6 70.8,47.4 54,57.2 37.2,47.4z" />
+</vector>

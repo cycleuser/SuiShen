@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cu_primary">#7FD8BC</color>
+    <color name="cu_on_primary">#003828</color>
+    <color name="cu_primary_container">#00513C</color>
+    <color name="cu_on_primary_container">#9CF5D6</color>
+    <color name="cu_secondary">#B2CCC2</color>
+    <color name="cu_surface">#101413</color>
+    <color name="cu_on_surface">#E0E3E1</color>
+    <color name="cu_surface_variant">#3F4945</color>
+    <color name="cu_on_surface_variant">#BEC9C4</color>
+    <color name="cu_icon_background">#0E3B2F</color>
+    <color name="cu_bubble">#2E7FD8BC</color>
+    <color name="cu_missing">#FFB4AB</color>
+    <color name="cu_on_missing">#690005</color>
+</resources>

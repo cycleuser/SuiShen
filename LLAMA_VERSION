@@ -1,0 +1,10 @@
+# The llama.cpp revision this app is built against.
+#
+# scripts/setup_llama.sh clones exactly this tag into
+# app/src/main/cpp/llama.cpp, and the vendored tree is not committed here.
+# Anything newer may work; the API changed twice during the lifetime of this
+# project (llama_batch_add -> llama_batch_ext_add_token, and the thread-pool
+# attach helpers), so bump it on purpose, not by accident.
+tag=b11707
+commit=1268edac579110aeb1407f7928f53193ed4e28d4
+url=https://github.com/ggml-org/llama.cpp
