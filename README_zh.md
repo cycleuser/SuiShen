@@ -8,21 +8,28 @@
 整条链路哪一步坏了。
 
 实测设备 **moto g67 power 5G**(Android 15,8 核:4×1.95 GHz + 4×2.40 GHz),
-2026-10-18:模型加载 264 ms,解码 **43 tokens/s**,一轮完整智能体往返(理解请求 →
-调用工具 → 回答)约 20 秒(使用内置 350M 模型)。
+2026-10-18,使用内置 350M 模型:
+
+```text
+模型加载          264 ms
+解码速度          43.5 tokens/s      (关掉语法约束)
+端到端            19.3 tokens/s      (打开语法约束,也就是智能体模式)
+一轮完整往返      约 20 秒           (理解请求 → 调用工具 → 回答)
+自检结果          没有失败项,1 条警告
+```
 
 [English README](README.md)
 
 ## 为什么做这个
 
 市面上的"手机端大模型"基本两类:云 API 的壳,或者只能出字、什么也干不了的
-llama.cpp 移植。CycleUser 是第二类再加上真正有用的部分:用语法约束的 JSON 工具协议、
-37 个手机能力,以及"只是跑个模型"的教程都会跳过的那些安卓系统 plumbing
-(无障碍服务、前台服务、通知监听)。
+llama.cpp 移植。CycleUser 是第二类,再加上真正有用的那部分:用语法约束的 JSON
+工具协议、37 个手机能力,以及"只是跑个模型"的教程都会跳过的那些安卓系统
+plumbing(无障碍服务、前台服务、通知监听)。
 
 它同时对自己的短板很诚实:见 [小模型到底差在哪](#小模型到底差在哪)。
 
-## 安装
+## 构建与安装
 
 需要 **Android 9 及以上、arm64-v8a** 的手机(2019 年之后的手机基本都是),一台
 Mac 或 Linux,以及约 3 GB 空闲磁盘。
@@ -35,9 +42,6 @@ scripts/build.sh            # 构建 APK
 scripts/install.sh          # 安装,并恢复"重装会被清掉"的那些授权
 ```
 
-装完在手机上看板里只开一个权限:**设置 → 无障碍 → 已下载的应用 → CycleUser**。
-屏幕读取和点击全靠它,其余功能不需要它。
-
 `scripts/selftest.sh`(或"控制"页里的**运行自检**)会输出这样的报告,来自上面那台真机:
 
 ```text
@@ -49,26 +53,38 @@ scripts/install.sh          # 安装,并恢复"重装会被清掉"的那些授�
        engine threads: 3  (pinned to the fast cores)
 [PASS] 5. decode speed, no grammar
        40 tokens | decode 920 ms (43.48 tok/s) | sample 23 ms | prefill 682 ms
-[PASS] 9. full agent round trip
-       asked: "what time is it right now?"
-       answer: 2026-10-18T21:54:02
+[PASS] 7. tool execution
+       7 tools, 0 failed
 RESULT: no failures, 1 warning(s), 0 skipped.
 ```
+
+### 然后给它四个权限
+
+第一个不给,应用基本没用;其余不给也能用:
+
+1. **无障碍**:设置 → 无障碍 → 已下载的应用 → CycleUser。屏幕读取、点击、输入
+   全靠它。安卓不允许应用自己开这个权限,测试时直接用 `scripts/install.sh`,它替你开好。
+2. **通知使用权**:只有要用 `notifications_list` 时才需要。
+3. **无限制电池**:避免长时间生成被中途冻结。
+4. **显示在其他应用上层**:只有悬浮气泡需要。
+
+设置页每一项都有跳转按钮,"控制"页会显示当前哪些真的生效了。
 
 ## 四个页面
 
 | 页面 | 内容 |
 | --- | --- |
-| **对话** | 和模型说话。工具调用、思考、执行结果都会就地展示,可展开。系统装了语音识别时可用麦克风输入。 |
-| **模型** | 内置模型、内置精选列表里可下载的模型,以及你指定的任意 GGUF(Hugging Face、魔搭 ModelScope,或本地文件)。 |
-| **控制** | 无障碍服务与通知监听的实时状态、工具清单、自检入口。 |
-| **设置** | 上下文长度、线程数、采样参数、智能体步数上限、是否允许打电话/发短信,以及日志。 |
+| **对话** | 和模型说话。工具调用、模型的思考、执行结果都就地展示,可展开。系统装了语音识别时可用麦克风输入。 |
+| **模型** | 内置模型、内置精选列表,以及你指定的任意 GGUF(Hugging Face、魔搭 ModelScope,或手机里已有的文件)。 |
+| **控制** | 无障碍服务与通知监听的实时状态、完整工具清单、自检入口、日志。 |
+| **设置** | 上下文长度、线程数、采样参数、智能体步数上限、是否允许打电话/发短信、记忆、日志。 |
 
-一共 **37 个工具**:`ui_dump`、`tap`、`type_text`、`swipe`、`press`、`launch_app`、
-`app_list`、`current_app`、`open_url`、`search_web`、`device_info`、`set_volume`、
-`set_brightness`、`set_torch`、`set_alarm`、`clipboard_get/set`、`location`、`time_now`、
-`notifications_list`、`send_sms`、`call`、`contacts_search`、`remember`/`recall`/`forget` 等。
-逐个说明见 [docs/TOOLS.md](docs/TOOLS.md)(中文说明待补,文件里是英文)。
+一共 **37 个工具**:`ui_dump`、`tap`、`long_press`、`swipe`、`type_text`、`press`、
+`launch_app`、`app_list`、`current_app`、`open_url`、`search_web`、`device_info`、
+`set_volume`、`set_brightness`、`set_ringer`、`set_torch`、`set_alarm`、`set_timer`、
+`clipboard_get/set`、`location`、`time_now`、`notifications_list`、`send_sms`、`call`、
+`contacts_search`、`remember`/`recall`/`forget` 等。逐个说明见 [docs/TOOLS.md](docs/TOOLS.md)
+(文件里是英文)。
 
 ## 构建细节
 
@@ -78,8 +94,8 @@ RESULT: no failures, 1 warning(s), 0 skipped.
   里记录的 tag(当前 `b11707`)拉到 `app/src/main/cpp/llama.cpp`。
 * **模型权重不在本仓库里**,以后也不会进:几百 MB,而且各自有各自的许可证。
   默认权重用 `scripts/fetch_model.sh` 拉,其余在"模型"页下载。
-* **需要 Gradle 8.14+ 和 JDK 17。** wrapper 指向中国大陆镜像;在墙外请把
-  `gradle/wrapper/gradle-wrapper.properties` 改回官方地址。
+* **需要 Gradle 8.14+ 和 JDK 17**(AGP 8.13、Kotlin 2.2、NDK r30)。wrapper 指向
+  中国大陆镜像;在墙外请把 `gradle/wrapper/gradle-wrapper.properties` 改回官方地址。
 * release 构建默认用 debug key 签名,这样自己编出来的 APK 能直接装。要用自己的
   签名,在 `local.properties` 里写 `storeFile`/`storePassword`/`keyAlias`/`keyPassword`。
 
@@ -91,19 +107,42 @@ RESULT: no failures, 1 warning(s), 0 skipped.
    **0.6 tokens/s**。现在 native 层读进程的亲和掩码,按掩码定线程数,绑到最快的那几个核,
    并在每次生成前重新规划。同一台手机同一个模型:**43 tokens/s**。
 2. **语法约束不能把 CPU 烧掉。** 语法采样器放进常规采样链后,每个 token 都要从头重扫,
-   6.5 万词表意味着每 token 白烧 65 ms。改成只对候选集逐个校验语法,约 12 ms/token。
+   6.5 万词表意味着每 token 白烧 65 ms,比解码本身还贵。改成只对候选集逐个校验语法,
+   约 12 ms/token,工具调用这才算用得起。
 3. **一个不可能出错的语法。** 工具协议是每步一个 JSON 对象,由静态 GBNF 语法强制,
-   运行时永远不用猜模型的 JSON 到哪里结束。
+   运行时永远不用猜模型的 JSON 到哪里结束。语法写成编译期常量还有个更糟的理由:
+   llama.cpp 遇到解析不了的语法直接 `abort()` 整个进程。
 
 ## 小模型到底差在哪
 
 内置的 350M 模型能把协议守得很好——JSON 合法、字段正确、不废话——但**它会凭记忆瞎答,
 而不是去调工具**。你问"现在几点",它自己写一个时间出来,就是不调 `time_now()`。
-自检把这种情况报成 warning 而不是 failure,因为这是权重的问题,不是流水线的问题。
+自检把这种情况报成 warning 而不是 failure,因为这是权重的问题,不是流水线的问题:
+同一套自检会绕过模型直接跑 `time_now`、`device_info`、`current_app`,它们全都正常。
 
-换个模型同一套协议就通了:**LFM2.5-1.2B-Instruct** 和 **Qwen3-0.6B** 都在内置列表里,
-在这台手机上的速度也能接受。经验法则:1B 以下只能算手快的打字员,1.5B 以上才像个会用工具
-的助手。
+换个更大的模型,同一套协议理论上会好很多;精选列表里有 LFM2.5-1.2B-Instruct 和
+Qwen3-0.6B,应用也乐意加载你给的任意 GGUF。**但这只是合理预期,不是我在这台手机上
+测出来的结论**——本 README 里的所有数字都来自内置 350M。按我实测到的经验:1B 以下
+只能算手快的打字员,1.5B 以上才像个会用工具的助手。
+
+## 常见问题
+
+**"Everything is slow."** 跑自检看第 3b 项。如果显示 `allowed=0-3`,说明安卓把进程
+放在小核上:在设置里保持助手服务开启,并且别在黑屏状态下跑。
+
+**"重装之后工具全都不能用了。"** 是的。安卓会在包被替换后清掉无障碍设置,而且是
+安装完成*之后*才清,所以只设置一次的脚本照样会丢。`scripts/install.sh` 会重新设置并
+校验;`scripts/enable_services.sh` 只做这件事。
+
+**"读屏什么都没有。"** 把手机解锁。谷歌对无障碍隐藏了锁屏的节点树,这个应用再怎么改
+也没用。
+
+**`adb: failed to install ... INSTALL_FAILED_NO_MATCHING_SIGNATURES`** release 和
+debug 用了不同的签名密钥,先卸载再装。
+
+**"模型下载失败。"** 精选列表会先试 `hf-mirror.com` 再试 `huggingface.co`,也有魔搭
+源,但网络被墙就是被墙。可以在电脑上 `scripts/fetch_model.sh <owner/repo/file.gguf>`
+下好,再把文件放进应用的模型目录。
 
 ## 隐私
 
@@ -113,4 +152,5 @@ RESULT: no failures, 1 warning(s), 0 skipped.
 ## 许可证
 
 GPLv3。见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE) —— 内置引用的 llama.cpp 仍是 MIT,
-合并后的整体作品按 GPLv3 发布。
+合并后的整体作品按 GPLv3 发布。模型权重不包含在内、也不受 GPL 约束,再分发前请读各自
+的许可证。

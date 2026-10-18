@@ -26,7 +26,7 @@ Model weights
   NOT shipped with this source code and NOT covered by the GPL.
   The model downloaded by scripts/fetch_model.sh, by the built-in catalogue or by
   you from a URL keeps the licence of its own repository. Read that licence before
-  you use or redistribute a weight file; for the default LFM2.5 weights see
+  you use or redistribute a weight file; the default LFM2.5 weights come from
   https://huggingface.co/LiquidAI.
 
 ---

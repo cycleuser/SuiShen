@@ -76,7 +76,7 @@ them are *risky*, so they also stop for confirmation.
 
 Need the notification-listener permission (Notification access in system
 settings). The listener only *keeps what Android hands it since the app
-started*; it is not a history database.
+started*; it is not a history database. The tool says so, so the model says so.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
