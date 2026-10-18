@@ -361,9 +361,15 @@ class ChatFragment : Fragment() {
     }
 
     private fun pickImage() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
+        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            // The platform photo picker: one handler, no permission, no resolver
+            // sheet asking which file manager to use.
+            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        } else {
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
         }
         runCatching { startActivityForResult(intent, REQUEST_IMAGE) }
             .onFailure { toast(getString(R.string.chat_image_failed)) }
