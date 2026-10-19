@@ -593,9 +593,23 @@ Java_com_cycleuser_suishen_llm_LlamaNative_nativeLoadModel(
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = static_cast<uint32_t>(n_ctx);
+    // Never ask for more context than the model was trained on: past that the
+    // answers degrade and the cache still costs memory.
+    const uint32_t trained = llama_model_n_ctx_train(model);
+    uint32_t want = static_cast<uint32_t>(n_ctx > 0 ? n_ctx : 4096);
+    if (trained > 0 && want > trained) {
+        LOGI("context %u exceeds the trained %u, using %u", want, trained, trained);
+        want = trained;
+    }
+    cparams.n_ctx = want;
     cparams.n_batch = static_cast<uint32_t>(n_batch > 0 ? n_batch : n_ctx);
     cparams.n_ubatch = cparams.n_batch;
+    // A phone-sized model with a 128k context needs 3 GB of f16 key/value cache.
+    // q8_0 halves that for a difference nobody has been able to measure in the
+    // output; flash attention is what makes a quantized value cache legal.
+    cparams.type_k = GGML_TYPE_Q8_0;
+    cparams.type_v = GGML_TYPE_Q8_0;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     // Ask for a count that fits the cpu set we have right now; it is corrected
     // again before the first token, because the app can be moved between cpu
     // sets (and therefore between clusters) at any time.
@@ -648,6 +662,16 @@ Java_com_cycleuser_suishen_llm_LlamaNative_nativeModelInfo(JNIEnv * env, jclass,
     json += "\"nParams\":" + std::to_string(llama_model_n_params(engine->model)) + ",";
     json += "\"nCtxTrain\":" + std::to_string(llama_model_n_ctx_train(engine->model)) + ",";
     json += "\"nCtx\":" + std::to_string(engine->n_ctx) + ",";
+    // Bytes the key/value cache holds at the current context, so the settings
+    // screen can tell the truth about what a bigger number costs.
+    {
+        const int64_t layers = llama_model_n_layer(engine->model);
+        const int64_t kv_heads = llama_model_n_head_kv(engine->model);
+        const int64_t n_head = llama_model_n_head(engine->model);
+        const int64_t head_dim = n_head > 0 ? llama_model_n_embd(engine->model) / n_head : 0;
+        const int64_t per_token = 2 * layers * kv_heads * head_dim;  // q8_0 stores one byte per element
+        json += "\"kvBytes\":" + std::to_string(per_token * engine->n_ctx) + ",";
+    }
     json += "\"nVocab\":" + std::to_string(llama_vocab_n_tokens(engine->vocab)) + ",";
     json += "\"hasChatTemplate\":" + std::string(tmpl != nullptr ? "true" : "false") + ",";
     json += "\"nThreads\":" + std::to_string(engine->plan.n_threads) + ",";

@@ -57,6 +57,8 @@ data class ModelFacts(
     val nParams: Long = 0,
     val nCtxTrain: Int = 0,
     val nCtx: Int = 0,
+    /** Bytes of key/value cache the context holds at [nCtx]. */
+    val kvBytes: Long = 0,
     val nVocab: Int = 0,
     val hasChatTemplate: Boolean = true,
     val nThreads: Int = 0,
@@ -72,6 +74,7 @@ data class ModelFacts(
                 nParams = o.optLong("nParams"),
                 nCtxTrain = o.optInt("nCtxTrain"),
                 nCtx = o.optInt("nCtx"),
+                kvBytes = o.optLong("kvBytes"),
                 nVocab = o.optInt("nVocab"),
                 hasChatTemplate = o.optBoolean("hasChatTemplate", true),
                 nThreads = o.optInt("nThreads"),
@@ -129,7 +132,9 @@ class LlamaEngine {
             val started = System.currentTimeMillis()
             val h = LlamaNative.nativeLoadModel(
                 path,
-                nCtx.coerceIn(512, 32768),
+                // The native side clamps against the model's trained ceiling; this
+                // is only a sanity bound for a number typed in by hand.
+                nCtx.coerceIn(512, 262144),
                 nThreads.coerceIn(0, 16),
                 nBatch.coerceIn(32, 4096),
                 nGpuLayers,

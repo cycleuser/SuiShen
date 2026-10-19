@@ -48,6 +48,9 @@ class ChatFragment : Fragment() {
     private var job: Job? = null
     private var dialog: androidx.appcompat.app.AlertDialog? = null
 
+    /** A picture shared into the app before this fragment had a view. */
+    private var pendingImage: Uri? = null
+
     /** Kept between taps so a second tap can stop the same recording. */
     private var recorder: AudioRecorder? = null
     private var senseJob: Job? = null
@@ -116,6 +119,7 @@ class ChatFragment : Fragment() {
         }
 
         observe()
+        consumePendingImage()
     }
 
     private fun observe() {
@@ -315,6 +319,25 @@ class ChatFragment : Fragment() {
         }
         binding.inputText.setText(merged)
         binding.inputText.setSelection(merged.length)
+    }
+
+    /**
+     * Entry point for a picture shared into the app from another app.
+     *
+     * A share intent arrives while the fragment is being created, so the view may
+     * not exist yet; the URI is queued and picked up once it does.
+     */
+    fun readSharedImage(uri: Uri) {
+        pendingImage = uri
+        consumePendingImage()
+    }
+
+    private fun consumePendingImage() {
+        AppLog.i("share", "consume: pending=$pendingImage added=$isAdded view=${view != null}")
+        val uri = pendingImage ?: return
+        if (!isAdded || view == null) return
+        pendingImage = null
+        view?.post { readImage(uri) }
     }
 
     /** Decodes the picked picture and lets the sensory model read it. */

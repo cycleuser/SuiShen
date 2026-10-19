@@ -162,6 +162,34 @@ Things that are worth knowing before you download three gigabytes:
 * Audio and pictures are never written to disk, never uploaded, and the sensory
   models are freed from memory when the transcription returns.
 
+## Context size
+
+The default is 32768 tokens, and Settings lets you type anything from 512 up to
+whatever the loaded model was trained on (262144 for Qwen3.5-0.8B, 131072 for
+Gemma 4). The native loader clamps again, so a number that is too big can never
+take the app past the model's own ceiling.
+
+The reason there is a ceiling and not just "make it huge": the key/value cache
+grows linearly with it. For Qwen3.5-0.8B (24 layers, 2 kv heads, head_dim 128)
+that is 24 KB per token in f16, or 12 KB with the q8_0 cache the app uses -
+measured on this phone, not copied from a table:
+
+| context | f16 | q8_0 (what the app uses) |
+| --- | --- | --- |
+| 32768 | 0.75 GiB | 0.38 GiB |
+| 65536 | 1.50 GiB | 0.75 GiB |
+| 131072 | 3.00 GiB | 1.50 GiB |
+| 262144 | 6.00 GiB | 3.00 GiB |
+
+128k with q8_0 measured 1.57 GiB of PSS for the whole app (model + cache + UI) on
+this 12 GB phone, and the self-test passes at that setting. The other cost is
+time: filling 128k tokens at the phone's prefill rate takes the better part of an
+hour, so the number is headroom, not something a conversation will reach.
+
+One more thing worth knowing: with a quantized value cache llama.cpp wants flash
+attention, so the app enables it. That is also why the cache is legal at all on
+the CPU backend.
+
 ## Requirements and setup details
 
 * **Android 9 (API 28) or newer, arm64-v8a.** Only arm64 is built: every modern

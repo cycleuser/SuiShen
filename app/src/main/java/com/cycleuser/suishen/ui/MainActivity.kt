@@ -71,6 +71,18 @@ class MainActivity : AppCompatActivity() {
             (fragments[R.id.nav_chat] as? ChatFragment)?.submit(ask)
             i.removeExtra(EXTRA_ASK)
         }
+        // Share a picture from any app and let the phone read it.
+        if (i.action == Intent.ACTION_SEND) {
+            AppLog.i("share", "SEND intent, stream=${i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)}")
+            val uri = @Suppress("DEPRECATION")
+            i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            if (uri != null) {
+                show(R.id.nav_chat)
+                (fragments[R.id.nav_chat] as? ChatFragment)?.readSharedImage(uri)
+                i.removeExtra(Intent.EXTRA_STREAM)
+                i.action = null
+            }
+        }
     }
 
     /** The fragment instance for a tab, created on first use and kept. */

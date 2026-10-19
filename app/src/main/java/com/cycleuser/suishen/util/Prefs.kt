@@ -51,7 +51,7 @@ class Prefs(context: Context) {
 
     /** Context window handed to llama.cpp. */
     var nCtx: Int
-        get() = sp.getInt(KEY_CTX, 4096)
+        get() = sp.getInt(KEY_CTX, 32768)
         set(value) = sp.edit().putInt(KEY_CTX, value).apply()
 
     /**

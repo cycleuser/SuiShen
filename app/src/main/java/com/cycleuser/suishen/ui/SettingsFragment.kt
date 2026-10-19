@@ -95,6 +95,15 @@ class SettingsFragment : Fragment() {
             ).append('\n')
             append("abi: ").append(android.os.Build.SUPPORTED_ABIS.joinToString(", ")).append('\n')
             append("remembered facts: ").append(MemoryStore.all().size)
+            val facts = AgentRuntime.engine.facts
+            if (facts.nCtx > 0) {
+                append("\ncontext: ").append(facts.nCtx).append(" tokens, key/value cache ")
+                    .append(com.cycleuser.suishen.llm.humanSize(facts.kvBytes))
+                    .append(" (q8_0)")
+                if (facts.nCtxTrain > 0) {
+                    append("\nmodel ceiling: ").append(facts.nCtxTrain).append(" tokens")
+                }
+            }
         }
     }
 
@@ -125,11 +134,18 @@ class SettingsFragment : Fragment() {
         val batch = binding.batchInput.text?.toString()?.toIntOrNull() ?: prefs.nBatch
         val steps = binding.stepsInput.text?.toString()?.toIntOrNull() ?: prefs.maxSteps
 
-        val modelChanged = ctx.coerceIn(512, 32768) != prefs.nCtx ||
+        // The ceiling is whatever the loaded model was trained on; native code
+        // clamps again, so a number typed here can never exceed it.
+        val ceiling = if (AgentRuntime.engine.facts.nCtxTrain > 0) {
+            AgentRuntime.engine.facts.nCtxTrain
+        } else {
+            131072
+        }
+        val modelChanged = ctx.coerceIn(512, ceiling) != prefs.nCtx ||
             threads.coerceIn(0, 16) != prefs.nThreads ||
             batch.coerceIn(32, 4096) != prefs.nBatch
 
-        prefs.nCtx = ctx.coerceIn(512, 32768)
+        prefs.nCtx = ctx.coerceIn(512, ceiling)
         prefs.nThreads = threads.coerceIn(0, 16)
         prefs.nBatch = batch.coerceIn(32, 4096)
         prefs.maxSteps = steps.coerceIn(1, 24)
