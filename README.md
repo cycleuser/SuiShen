@@ -224,6 +224,42 @@ Moto the power long-press is wired to Google's assistant and the OEM does not
 expose a way to change it from an app; the floating bubble and the notification are
 the triggers that always work.
 
+## Speed, and what did not help
+
+The model is Qwen3.5 0.8B at Q4_K_M. On this phone it decodes at **21.6 tokens/s**
+and prefills at **43 tokens/s**; the prefill rate is the number that decides how
+long a request takes to start, because every agent turn begins by reading the
+system prompt and the tool list.
+
+That started at ~1400 tokens, which is 34 seconds of silence before the first
+token. Two changes cut it by an order of magnitude:
+
+* the rules were compacted (long explanations of the protocol replaced by one
+  shape and two examples), and
+* only the tools that fit the request are sent: a keyword table picks them, and
+  the set is kept for the whole conversation so the engine's prefix cache still
+  hits. A new subject adds tools to the set instead of rebuilding it.
+
+| | before | now |
+| --- | --- | --- |
+| first turn of a chat | 1419 tokens, **34 s** | ~450 tokens, **10.7 s** |
+| later turns | ~3.5 s | ~3.5 s |
+
+Things that were measured and rejected:
+
+| Idea | Result |
+| --- | --- |
+| IQ3_XXS (398 MB, 25% smaller) | slower on both axes: prefill 29.7 tok/s vs 43, decode 16.9 vs 21.6. i-quants pay a dequantisation cost the ARM cores do not like |
+| IQ2_XXS (338 MB) | same direction, and 2-bit on a 0.8B model is a quality gamble for no speed |
+| Q4_0 (507 MB) | decode 22.1 tok/s (noise), prefill unchanged, and the agent got worse: it called `time_now` eight times in a row and never answered |
+| all 8 cores for prefill | 21 tok/s instead of 43: the four little cores make the wide pool slower, which is the same lesson as the 350M measurement |
+| MiniCPM5-1B (2026-05) | no architecture in the vendored llama.cpp, so it will not load at all |
+
+Two robustness fixes came out of the same work: a model that calls the same tool
+with the same arguments is nudged once and then handed the tool's own result
+instead of being allowed to loop, and the shared-alarm test showed the alarm
+stream has to be left audible when silencing.
+
 ## Requirements and setup details
 
 * **Android 9 (API 28) or newer, arm64-v8a.** Only arm64 is built: every modern

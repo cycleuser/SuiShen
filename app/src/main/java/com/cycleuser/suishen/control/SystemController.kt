@@ -411,36 +411,6 @@ object SystemController {
         }
     }
 
-    /** Opens one of the system settings pages the agent is asked for most. */
-    fun openSettings(panel: String): String {
-        val c = ctx() ?: return "error: no application context"
-        val action = when (panel.lowercase().trim()) {
-            "wifi", "wi-fi", "无线", "wlan" -> Settings.ACTION_WIFI_SETTINGS
-            "bluetooth", "蓝牙" -> Settings.ACTION_BLUETOOTH_SETTINGS
-            "sound", "volume", "声音", "音量" -> Settings.ACTION_SOUND_SETTINGS
-            "display", "brightness", "显示", "亮度" -> Settings.ACTION_DISPLAY_SETTINGS
-            "battery", "电池" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
-            "dnd", "do not disturb", "勿扰" -> Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS
-            "apps", "应用" -> Settings.ACTION_APPLICATION_SETTINGS
-            "location", "定位" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
-            "airplane", "飞行" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
-            "accessibility", "无障碍" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
-            "language", "语言" -> Settings.ACTION_LOCALE_SETTINGS
-            "notifications", "通知" -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            "storage", "存储" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
-            "data", "mobile data", "流量" -> Settings.ACTION_DATA_USAGE_SETTINGS
-            else -> Settings.ACTION_SETTINGS
-        }
-        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (action == Settings.ACTION_APP_NOTIFICATION_SETTINGS) {
-            intent.putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)
-        }
-        return runCatching {
-            c.startActivity(intent)
-            "ok: opened the ${panel.ifBlank { "main" }} settings page"
-        }.getOrElse { "error: this phone has no activity for $action" }
-    }
-
     fun getClipboard(): String {
         val c = ctx() ?: return "error: no application context"
         val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

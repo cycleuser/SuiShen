@@ -181,6 +181,6 @@ object LocalIntents {
         if (!Regex("设置|settings").containsMatchIn(t)) return null
         if (!Regex("打开|进入|跳转|open|go").containsMatchIn(t)) return null
         val panel = PANELS.firstOrNull { (needle, _) -> t.contains(needle) }?.second ?: return null
-        return Action("open_settings", mapOf("panel" to panel), "已打开 ${panel} 设置。")
+        return Action("open_settings_panel", mapOf("panel" to panel), "已打开 ${panel} 设置。")
     }
 }

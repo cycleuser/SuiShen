@@ -84,6 +84,9 @@ object AgentRuntime {
     private val history = mutableListOf<ChatMessage>()
     private var systemPrompt: String = ""
 
+    /** Tool names this conversation has needed so far; empty means "all of them". */
+    private var conversationTools: Set<String> = emptySet()
+
     val busy: Boolean
         get() = _state.value == AgentState.THINKING || _state.value == AgentState.ACTING ||
             _state.value == AgentState.WAITING_USER || _state.value == AgentState.LOADING_MODEL
@@ -131,6 +134,7 @@ object AgentRuntime {
     fun resetConversation() {
         history.clear()
         systemPrompt = ""
+        conversationTools = emptySet()
         engine.resetContext()
         _items.value = emptyList()
         _streaming.value = ""
@@ -228,14 +232,27 @@ object AgentRuntime {
             return
         }
 
+        // Rebuilt every turn so the tool section can shrink to what this request
+        // needs. The header above it is byte-identical, so the engine's prefix
+        // cache still matches and only the tail is re-prefilled.
+        systemPrompt = buildSystemPrompt(tools, userText)
+        AppLog.i(TAG, "system prompt: ${systemPrompt.length} chars, ctx ${prefs.nCtx}")
         if (history.isEmpty()) {
-            systemPrompt = buildSystemPrompt(tools)
             history += ChatMessage("system", systemPrompt)
+        } else {
+            history[0] = ChatMessage("system", systemPrompt)
         }
         history += ChatMessage("user", withFreshContext(userText))
 
         var step = 0
         var garbled = 0
+        // A small model can get stuck calling the same tool with the same arguments
+        // forever (measured: time_now eight times in a row, each one a wasted second
+        // and a growing history). The second identical call earns a hard nudge, the
+        // third ends the turn with whatever the tool already said.
+        var lastCall: String? = null
+        var repeated = 0
+        var lastObservation: String? = null
         val maxSteps = prefs.maxSteps.coerceIn(1, 24)
 
         while (step < maxSteps) {
@@ -320,6 +337,37 @@ object AgentRuntime {
 
             _state.value = AgentState.ACTING
             val argsText = parsed.args.json.toString()
+            val thisCall = "${spec.name}|$argsText"
+            if (thisCall == lastCall) {
+                repeated++
+                if (repeated >= 2) {
+                    AppLog.w(TAG, "giving up on a repeated ${spec.name} call")
+                    // Better than a dead end: the tool already produced an answer,
+                    // so show it and say where it came from.
+                    val last = lastObservation
+                    if (!last.isNullOrBlank() && !last.startsWith("error:")) {
+                        append(ChatItem.Note("the model kept calling ${spec.name}, so here is what it returned"))
+                        append(ChatItem.Agent(last))
+                    } else {
+                        append(
+                            ChatItem.Note(
+                                "stopped repeating ${spec.name}; nothing new came back",
+                                error = true,
+                            )
+                        )
+                    }
+                    break
+                }
+                append(ChatItem.Note("the model asked for ${spec.name} twice; nudging it to answer"))
+                history += ChatMessage(
+                    "user",
+                    "You already called ${spec.name} and have its result above. " +
+                        "Do not call it again. Reply now with a \"final\" answer.",
+                )
+                continue
+            }
+            lastCall = thisCall
+            repeated = 0
             AppLog.i(TAG, "tool ${spec.name} $argsText")
 
             val allowed = !spec.risky || confirmer.confirm(spec.name, argsText)
@@ -335,6 +383,7 @@ object AgentRuntime {
             }
 
             val trimmedResult = result.take(MAX_OBSERVATION_CHARS)
+            lastObservation = trimmedResult
             append(ChatItem.Tool(spec.name, argsText, trimmedResult))
             history += ChatMessage("user", "Observation from ${spec.name}: $trimmedResult")
             compactHistory(aggressive = false)
@@ -386,43 +435,51 @@ object AgentRuntime {
     // Prompt construction
     // -----------------------------------------------------------------------
 
-    internal fun buildSystemPrompt(tools: ToolRegistry): String {
+    internal fun buildSystemPrompt(tools: ToolRegistry, query: String? = null): String {
         val sb = StringBuilder()
         sb.append(
             """
-            You are SuiShen, an assistant that runs entirely on this Android phone and controls it for the user.
-            You are the only one who can touch the phone, so when the user asks for something that needs the screen, you do it yourself.
+            You are SuiShen, an on-device Android assistant. You do things on this phone yourself.
 
-            You reply with exactly ONE JSON object and nothing else:
-              {"thought": "<short private reasoning>", "tool": "<tool name>", "args": {<arguments>}}
-            to use a tool, or
-              {"thought": "<short private reasoning>", "final": "<answer for the user>"}
-            to answer the user and finish the task.
+            Reply with exactly one JSON object, nothing else:
+              {"thought":"why I am doing this","tool":"tool_name","args":{...}}   to act
+              {"thought":"why","final":"the answer"}                            to answer
 
             Rules:
-            1. One JSON object per reply. No markdown, no code fences, no text outside the JSON.
-            2. Call ui_dump before touching the screen, and again after every action: indices refer to the newest dump only.
-            3. Use only the tools below and only the argument names given. Do not invent arguments.
-            4. Every tool result comes back as an "Observation from <tool>" message. If it starts with "error:", either try a different approach or explain the problem in a "final" answer.
-            5. Never claim you did something you did not do.
-            6. Write "final" in the same language the user wrote in, and keep it short.
-            7. If the request is ambiguous, ask one short question using "final".
-            8. Do not repeat a tool call that already failed in the same way.
-            9. When the user asks you to change something on the phone (sound, volume, brightness,
-               torch, ringer, alarm, timer, app), call the tool that does it. Never answer with
-               instructions for doing it by hand, and never say you cannot when a tool exists.
-            10. The direct tools: silence (关闭声音, 静音, mute), unsilence (打开声音, 取消静音),
-               set_volume, set_ringer, set_brightness, set_torch.
+            1. ui_dump before touching the screen; indices are from the newest dump only.
+            2. Use only the tools listed below, with their argument names.
+            3. A tool result arrives as "Observation from <tool>". If it starts with "error:",
+               try another way or explain it in "final".
+            4. Never claim something you did not do.
+            5. "final" is in the user's language, short.
+            6. If the request is only a question, answer it; if it asks for a change, call the
+               tool that changes it. Never reply with instructions for doing it by hand.
+            7. Do not repeat a call that already failed the same way.
 
-            Examples of the shape, not of the content:
-              用户说 关闭声音 -> {"thought":"静音","tool":"silence","args":{}}
-              用户说 设一个明天七点的闹钟 -> {"thought":"闹钟","tool":"set_alarm","args":{"hour":7,"minute":0}}
-              用户说 十分钟倒计时 -> {"thought":"计时器","tool":"set_timer","args":{"minutes":10}}
-              用户说 打开蓝牙设置 -> {"thought":"设置页","tool":"open_settings","args":{"panel":"bluetooth"}}
+            Shape examples (not content):
+              关闭声音 -> {"thought":"mute","tool":"silence","args":{}}
+              十分钟倒计时 -> {"thought":"timer","tool":"set_timer","args":{"minutes":10}}
             """.trimIndent()
         )
-        sb.append("\n\nTools:\n")
-        sb.append(tools.promptSection())
+        // The shortlist is per conversation, not per turn: changing it changes the
+        // prompt, which throws away the engine's prefix cache and pays a full
+        // prefill again. New tools are merged in only when a later request needs
+        // them, so a chat about one thing keeps one small prompt.
+        val matched = query?.let { tools.shortlistFor(it) }.orEmpty()
+        val merged = conversationTools + matched.map { it.name }
+        conversationTools = merged
+        val shortlist = if (merged.isEmpty() || merged.size >= tools.tools.size) {
+            null
+        } else {
+            tools.tools.filter { it.name in merged }
+        }
+        if (shortlist == null) {
+            sb.append("\n\nTools:\n")
+            sb.append(tools.promptSection())
+        } else {
+            sb.append("\n\nTools that fit this request (use only these):\n")
+            sb.append(tools.promptSection(shortlist))
+        }
 
         val memory = MemoryStore.asPromptBlock()
         if (memory.isNotEmpty()) {

@@ -38,15 +38,87 @@ class ToolRegistry(prefs: Prefs) {
     }
 
     /** The tool list as the model sees it, grouped by category. */
-    fun promptSection(): String = buildString {
-        tools.groupBy { it.category }.forEach { (category, specs) ->
+    fun promptSection(): String = promptSection(tools)
+
+    fun promptSection(specs: List<ToolSpec>): String = buildString {
+        specs.groupBy { it.category }.forEach { (category, group) ->
             append(category.heading).append(":\n")
-            specs.forEach { append(it.renderForPrompt()).append('\n') }
+            group.forEach { append(it.renderForPrompt()).append('\n') }
         }
+    }
+
+    /**
+     * The few tools that could plausibly matter for this request.
+     *
+     * The full list is ~1200 tokens, and on this phone prefill runs at 44 tokens/s,
+     * so every agent turn spent 30 seconds reading the catalogue before it could
+     * start. Matching the request against a keyword table brings that to a few
+     * hundred tokens. Returns null when nothing matches, which means "send
+     * everything": a wrong shortlist is worse than a slow one.
+     */
+    fun shortlistFor(text: String, limit: Int = 10): List<ToolSpec>? {
+        val t = text.lowercase()
+        val scored = tools.mapNotNull { spec ->
+            val hits = KEYWORDS[spec.name].orEmpty().count { t.contains(it) }
+            if (hits == 0) null else spec to hits
+        }
+        if (scored.isEmpty()) return null
+        // Keep the best few, but never silently drop a tool that scored the same as
+        // the last one kept: ties are cheap and a missing tool is not.
+        val sorted = scored.sortedByDescending { it.second }
+        val cutoff = sorted.getOrNull(limit - 1)?.second ?: 1
+        return sorted.filter { it.second >= cutoff }.map { it.first }
     }
 
     private fun normalise(name: String): String =
         name.lowercase().filter { it.isLetterOrDigit() }
+
+
+        /**
+         * Words a request uses when it needs a tool. Chinese and English, because
+         * the user writes both and the tool names are English either way.
+         */
+        private val KEYWORDS: Map<String, List<String>> = mapOf(
+            "launch_app" to listOf("打开", "启动", "运行", "launch", "open app", "start app"),
+            "app_list" to listOf("应用列表", "有哪些应用", "installed app", "list app"),
+            "current_app" to listOf("当前应用", "现在在哪个", "foreground"),
+            "screen_size" to listOf("分辨率", "屏幕大小", "resolution"),
+            "open_url" to listOf("网页", "网址", "链接", "url", "website", "浏览器"),
+            "search_web" to listOf("搜索", "查一下", "搜一下", "search", "google", "百度"),
+            "screenshot" to listOf("截图", "screenshot"),
+            "open_settings_panel" to listOf("设置", "settings", "蓝牙", "wifi", "显示设置", "电池设置"),
+            "open_intent" to listOf("intent", "action"),
+            "call" to listOf("打电话", "拨号", "call "),
+            "send_sms" to listOf("短信", "发消息", "sms", "text message"),
+            "share_text" to listOf("分享", "share"),
+            "contacts_search" to listOf("联系人", "通讯录", "contact"),
+            "remember" to listOf("记住", "记一下", "remember", "note that"),
+            "recall" to listOf("记得", "回忆", "recall", "what did i"),
+            "forget" to listOf("忘掉", "忘记", "forget"),
+            "notifications_list" to listOf("通知", "notification"),
+            "notifications_dismiss_all" to listOf("清除通知", "dismiss notification"),
+            "ui_dump" to listOf("屏幕", "界面", "看看", "读一下", "screen", "ui", "dump"),
+            "tap" to listOf("点击", "点一下", "按一下", "tap", "click"),
+            "long_press" to listOf("长按", "long press"),
+            "swipe" to listOf("滑动", "划一下", "滚动", "swipe", "scroll"),
+            "type_text" to listOf("输入", "打字", "填写", "type", "write"),
+            "press" to listOf("返回键", "主页键", "按键", "back", "home", "enter"),
+            "wait" to listOf("等一下", "等待", "wait"),
+            "silence" to listOf("静音", "关闭声音", "别响", "mute", "silence"),
+            "unsilence" to listOf("打开声音", "取消静音", "unmute"),
+            "device_info" to listOf("电量", "电池", "设备", "battery", "device"),
+            "set_volume" to listOf("音量", "volume"),
+            "volume" to listOf("音量", "volume"),
+            "set_brightness" to listOf("亮度", "brightness"),
+            "set_ringer" to listOf("铃声", "响铃", "ringer"),
+            "set_torch" to listOf("手电筒", "闪光灯", "torch", "flashlight"),
+            "set_alarm" to listOf("闹钟", "叫醒", "alarm"),
+            "set_timer" to listOf("倒计时", "计时", "timer", "countdown"),
+            "clipboard_get" to listOf("剪贴板", "clipboard"),
+            "clipboard_set" to listOf("复制", "copy"),
+            "location" to listOf("位置", "定位", "location", "gps"),
+            "time_now" to listOf("几点", "时间", "日期", "time", "date"),
+        )
 
     companion object {
         /** name the model wrote -> name we have */

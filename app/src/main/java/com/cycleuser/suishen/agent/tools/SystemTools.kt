@@ -132,12 +132,48 @@ object SystemTools {
         },
 
         ToolSpec(
-            name = "open_settings",
-            signature = "panel",
-            description = "Open a system settings page instead of describing where it is. panel is one of: wifi, bluetooth, sound, display, battery, dnd, apps, location, airplane, accessibility, language, notifications, storage, data.",
+            name = "set_brightness",
+            signature = "level",
+            description = "Set screen brightness as a percentage 5-100.",
             category = ToolCategory.SYSTEM,
         ) { args ->
-            SystemController.openSettings(args.str("panel", "page", "name", "section") ?: "")
+            val level = args.int("level", "brightness", "value", "percent", "pct")
+                ?: return@ToolSpec "error: set_brightness needs level 5-100"
+            SystemController.setBrightness(level)
+        },
+
+        ToolSpec(
+            name = "set_ringer",
+            signature = "mode",
+            description = "Set the ringer to normal, vibrate or silent.",
+            category = ToolCategory.SYSTEM,
+        ) { args ->
+            val mode = args.str("mode", "value", "state")
+                ?: return@ToolSpec "error: set_ringer needs mode: normal, vibrate or silent"
+            SystemController.setRinger(mode)
+        },
+
+        ToolSpec(
+            name = "set_torch",
+            signature = "on",
+            description = "Turn the camera flash on or off.",
+            category = ToolCategory.SYSTEM,
+        ) { args ->
+            val on = args.bool("on", "enabled", "state", "value", "torch")
+                ?: return@ToolSpec "error: set_torch needs on: true or false"
+            SystemController.setTorch(on)
+        },
+
+        ToolSpec(
+            name = "set_alarm",
+            signature = "hour, minute, label",
+            description = "Create an alarm now, no confirm screen. hour is 0-23, minute 0-59, label optional. For 早上七点 / 7am pass hour 7; for 晚上七点 / 7pm pass hour 19.",
+            category = ToolCategory.SYSTEM,
+        ) { args ->
+            val hour = args.int("hour", "h")
+                ?: return@ToolSpec "error: set_alarm needs hour (0-23)"
+            val minute = args.int("minute", "min", "m", "minutes") ?: 0
+            SystemController.setAlarm(hour, minute, args.str("label", "message", "text") ?: "")
         },
 
         ToolSpec(
