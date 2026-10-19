@@ -91,6 +91,15 @@
     <string name="caps_test_tools">Test the tools (no model needed)</string>
     <string name="caps_selftest">Run the full self-test</string>
     <string name="caps_show_log">Show the log</string>
+    <string name="library_chip_all">All</string>
+    <string name="reader_theme">Paper colour</string>
+    <string name="chat_copy">Copy text</string>
+    <string name="chat_quote">Quote in the input</string>
+    <string name="chat_share">Share</string>
+    <string name="chat_copied">Copied to the clipboard</string>
+    <string name="caps_survey">Survey every model on this phone</string>
+    <string name="survey_running">Surveying models…</string>
+    <string name="survey_saved">Model survey written to %1$s</string>
     <string name="caps_preparing">preparing…</string>
     <string name="caps_tap_to_fix">tap to fix</string>
     <string name="settings_show_tools">Show tool calls in the chat</string>
@@ -165,7 +174,7 @@
     <string name="sense_use_eyes">Use for seeing</string>
 
     <string name="tab_library">Shelf</string>
-    <string name="library_subtitle">public-domain classics and Nobel laureates</string>
+    <string name="library_subtitle">classics, laureates, and past exam papers</string>
     <string name="library_search_hint">Title, author, year, collection</string>
     <string name="library_search">Search</string>
     <string name="library_missing">No shelf on this phone yet. Build library.db with scripts/build_library.py and push it to files/library/library.db.</string>

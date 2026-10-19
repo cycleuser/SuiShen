@@ -85,6 +85,15 @@
     <string name="caps_test_tools">测试工具（不需要模型）</string>
     <string name="caps_selftest">跑完整自检</string>
     <string name="caps_show_log">查看日志</string>
+    <string name="library_chip_all">全部</string>
+    <string name="reader_theme">阅读底色</string>
+    <string name="chat_copy">复制文本</string>
+    <string name="chat_quote">引用到输入框</string>
+    <string name="chat_share">分享</string>
+    <string name="chat_copied">已复制到剪贴板</string>
+    <string name="caps_survey">体检本机所有模型</string>
+    <string name="survey_running">正在体检模型……</string>
+    <string name="survey_saved">模型体检结果已写入 %1$s</string>
     <string name="caps_preparing">准备中……</string>
     <string name="caps_tap_to_fix">点这里去修</string>
     <string name="settings_show_tools">在对话里显示工具调用</string>
@@ -159,7 +168,7 @@
     <string name="sense_use_eyes">用作眼睛</string>
 
     <string name="tab_library">书架</string>
-    <string name="library_subtitle">公有领域名著与诺贝尔文学奖作品</string>
+    <string name="library_subtitle">名著、诺贝尔文学奖作品与历年真题</string>
     <string name="library_search_hint">书名、作者、年份、合集</string>
     <string name="library_search">搜索</string>
     <string name="library_missing">这台手机上还没有书架。用 scripts/build_library.py 生成 library.db，再推到 files/library/library.db。</string>

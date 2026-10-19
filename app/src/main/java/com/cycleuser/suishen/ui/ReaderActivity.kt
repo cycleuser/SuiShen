@@ -54,6 +54,7 @@ class ReaderActivity : AppCompatActivity() {
 
         val id = intent.getLongExtra(EXTRA_WORK_ID, 0L)
         binding.readerToolbar.setNavigationOnClickListener { finish() }
+        applyPaper()
         binding.readerToolbar.inflateMenu(R.menu.reader_menu)
         binding.readerToolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -71,6 +72,10 @@ class ReaderActivity : AppCompatActivity() {
                 }
                 R.id.action_reader_smaller -> {
                     setTextSize(readingSize() - 1f)
+                    true
+                }
+                R.id.action_reader_theme -> {
+                    pickPaper()
                     true
                 }
                 else -> false
@@ -161,6 +166,47 @@ class ReaderActivity : AppCompatActivity() {
     private fun readingSize(): Float =
         getSharedPreferences("cycleuser", MODE_PRIVATE).getFloat("reader_text_size", 17f)
             .coerceIn(12f, 28f)
+
+    /**
+     * Three papers to read on: the app theme, warm paper, and a dark one for the
+     * lights-out reading that exam prep actually happens in. Persisted, because
+     * re-picking it every time a book opens is not a choice anyone should make.
+     */
+    private fun applyPaper() {
+        val theme = getSharedPreferences("cycleuser", MODE_PRIVATE).getInt("reader_theme", 0)
+        val surface = com.google.android.material.color.MaterialColors.getColor(
+            binding.readerText, com.google.android.material.R.attr.colorSurface)
+        val ink = com.google.android.material.color.MaterialColors.getColor(
+            binding.readerText, com.google.android.material.R.attr.colorOnSurface)
+        val (bg, fg) = when (theme) {
+            1 -> 0xFFF3E8D3.toInt() to 0xFF2B2317.toInt()
+            2 -> 0xFF15171C.toInt() to 0xFFC6CBD3.toInt()
+            else -> surface to ink
+        }
+        val muted = (fg and 0x00FFFFFF) or (0x99 shl 24)
+        binding.root.setBackgroundColor(bg)
+        binding.readerToolbar.setBackgroundColor(bg)
+        binding.readerToolbar.setTitleTextColor(fg)
+        binding.readerToolbar.setSubtitleTextColor(muted)
+        binding.readerScroll.setBackgroundColor(bg)
+        binding.readerText.setTextColor(fg)
+        binding.readerStatus.setTextColor(muted)
+    }
+
+    private fun pickPaper() {
+        val prefs = getSharedPreferences("cycleuser", MODE_PRIVATE)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.reader_theme)
+            .setSingleChoiceItems(
+                R.array.reader_themes,
+                prefs.getInt("reader_theme", 0),
+            ) { dialog, which ->
+                prefs.edit().putInt("reader_theme", which).apply()
+                applyPaper()
+                dialog.dismiss()
+            }
+            .show()
+    }
 
     private fun setTextSize(size: Float) {
         val clamped = size.coerceIn(12f, 28f)

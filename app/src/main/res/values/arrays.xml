@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="reader_themes">
+        <item>Day (follow the app)</item>
+        <item>Sepia paper</item>
+        <item>Night</item>
+    </string-array>
+</resources>

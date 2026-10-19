@@ -15,6 +15,10 @@
         android:title="@string/reader_smaller"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_reader_theme"
+        android:title="@string/reader_theme"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_reader_notes"
         android:title="@string/notes_title"
         app:showAsAction="never" />

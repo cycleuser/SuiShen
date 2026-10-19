@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="reader_themes">
+        <item>日间（跟随应用）</item>
+        <item>羊皮纸</item>
+        <item>夜间</item>
+    </string-array>
+</resources>

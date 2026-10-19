@@ -38,7 +38,8 @@ object Library {
         fun label(): String = buildString {
             if (author.isNotBlank()) append(author).append(' ')
             append('《').append(title).append('》')
-            if (year.isNotBlank()) append(" (").append(year).append(')')
+            // "2013年12月大学英语六级真题" already says which year it is.
+            if (year.isNotBlank() && !title.contains(year)) append(" (").append(year).append(')')
         }
     }
 
@@ -133,30 +134,41 @@ object Library {
      *
      * Measured: the first two thousand characters of War and Peace are the table of
      * contents, so "read the opening" handed the model a list of CHAPTER headings
-     * and it had nothing to summarise. Skip blocks that are short or look like a
-     * contents list, and start at the first real paragraph.
+     * and it had nothing to summarise. Trimming by line length alone is not enough,
+     * because an exam paper is mostly short lines too - and it opens with a title,
+     * "Part I Writing", and then real prose that must not be eaten.
+     *
+     * So a contents list has to prove itself: a run of at least eight short lines
+     * straight from the top, and inside that run either a line that says Contents
+     * (in either language) or a crowd of lines ending in a page number. Measured on
+     * the shelf as built: 95 of 566 literary works qualify, 8 of 419 Nobel works,
+     * and none of the 341 exam papers.
      */
     private fun skipFrontMatter(body: String): Int {
-        val limit = (body.length / 8).coerceAtMost(12_000)
-        var offset = 0
-        var examined = 0
-        val tocLine = Regex(
-            "^(chapter|book|part|volume|contents|preface|chapter\\s+[ivxlcdm]+|" +
-                "第[一二三四五六七八九十百零〇\\d]{1,4}[章回卷部]|目录|序言|前言)\\b.*$",
-            RegexOption.IGNORE_CASE,
-        )
-        while (offset < limit && examined < body.length) {
-            val end = body.indexOf("\n", offset).let { if (it < 0) body.length else it }
-            val line = body.substring(offset, end).trim()
-            examined = end
-            val isToc = line.isNotEmpty() && (tocLine.matches(line) || line.length < 32)
-            if (!isToc && line.length >= 60) {
-                return offset
+        val lines = body.split("\n")
+        val limit = minOf(lines.size, 600)
+        var from = 0
+        while (from < limit && lines[from].isBlank()) from++
+        val marker = Regex("^(contents|table of contents|toc|目次|目录)$", RegexOption.IGNORE_CASE)
+        val pageish = Regex("[\\s.·…\\-]*\\d{1,4}\\s*$")
+        val run = mutableListOf<String>()
+        var end = -1
+        for (j in from until limit) {
+            val line = lines[j].trim()
+            if (line.isEmpty()) continue // blank lines are neutral, not a break
+            if (line.length >= 40) {
+                end = j
+                break
             }
-            offset = end + 1
-            if (offset >= body.length) break
+            run.add(line)
         }
-        return 0
+        if (end < 0 || run.size < 8) return 0
+        val numbered = run.count { it.matches(pageish) }
+        val hasMarker = run.any { it.matches(marker) }
+        if (!hasMarker && numbered * 10 < run.size * 3) return 0
+        var offset = 0
+        for (i in 0 until end) offset += lines[i].length + 1
+        return if (offset >= body.length - 500) 0 else offset
     }
 
     /** Reads [chars] characters starting at [start] (1-based, like SQL substr). */
