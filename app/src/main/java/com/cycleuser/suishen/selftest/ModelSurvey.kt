@@ -38,6 +38,9 @@ object ModelSurvey {
 
     data class Row(val name: String, val verdict: String, val detail: String)
 
+    /** Worst verdict wins, so one bad role marks the file bad. */
+    private val VERDICT_SEVERITY = mapOf("PASS" to 0, "SKIP" to 1, "WARN" to 2, "FAIL" to 3)
+
     private fun mb(): Long = Debug.getNativeHeapAllocatedSize() / 1_048_576
 
     suspend fun run(
@@ -72,17 +75,31 @@ object ModelSurvey {
             }
             // The two sense models are multimodal: without their projector they are
             // a language model that has never seen the modality they were chosen for.
-            val row = if (role != null) {
+            // Every file is asked the language question, and the two files the app
+            // uses for hearing and seeing are also asked it the way they are actually
+            // used - with their projector and a real clip or picture. The model that
+            // drives the chat is the same file as the one that drives the eyes, so a
+            // survey that picked one role per file would never have checked that the
+            // agent model can still hold a conversation.
+            val rows = mutableListOf(textModel(path, prefs))
+            if (role != null) {
                 val label = if (role == SenseEngine.Slot.EARS) "ears" else "eyes"
                 val step = SelfTest.senseStage(context, prefs, role, label, wav, png)
-                Row(
-                    model.file.name, step.verdict,
-                    step.detail + "\n(this file is the configured " +
-                        role.name.lowercase(Locale.US) + " model)",
+                rows.add(
+                    Row(
+                        model.file.name, step.verdict,
+                        step.detail + "\n(used as this app's " +
+                            role.name.lowercase(Locale.US) + " model)",
+                    )
                 )
-            } else {
-                textModel(path, prefs)
             }
+            val row = Row(
+                model.file.name,
+                rows.maxBy { VERDICT_SEVERITY[it.verdict] ?: 0 }.verdict,
+                rows.joinToString("\n") { r ->
+                    if (rows.size == 1) r.detail else "[${r.verdict}] ${r.detail}"
+                },
+            )
             when (row.verdict) {
                 "PASS" -> passed++
                 "WARN" -> warned++
