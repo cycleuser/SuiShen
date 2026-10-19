@@ -21,14 +21,16 @@ if [[ "${push_only}" == false ]]; then
     echo "no .zim files in ${ZIM_DIR} (set ZIM_DIR or put them there)" >&2
     exit 1
   fi
-  # Only the two collections the shelf is meant to hold.
+  # What the shelf is meant to hold: the reading collections plus the exam papers
+  # built by scripts/build_exams_zim.py. Big research archives (AAAI, 物理) stay out
+  # on purpose - the phone carries the DB, and gigabytes do not fit a commute.
   keep=()
   for z in "${zims[@]}"; do
     case "$(basename "$z")" in
-      公有领域*|诺贝尔*) keep+=("$z") ;;
+      公有领域*|诺贝尔*|相声*|*真题*) keep+=("$z") ;;
     esac
   done
-  [[ ${#keep[@]} -gt 0 ]] || { echo "no matching ZIM (公有领域*/诺贝尔*)" >&2; exit 1; }
+  [[ ${#keep[@]} -gt 0 ]] || { echo "no matching ZIM (公有领域*/诺贝尔*/*真题*)" >&2; exit 1; }
   mkdir -p "$(dirname "${out}")"
   python3 "${root}/scripts/build_library.py" "${out}" "${keep[@]}"
 fi
