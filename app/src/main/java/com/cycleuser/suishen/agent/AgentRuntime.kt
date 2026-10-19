@@ -195,6 +195,33 @@ object AgentRuntime {
         val tools = registry ?: return
         append(ChatItem.User(userText))
 
+        // Obvious one-word commands skip the model entirely. A 0.8B model asked to
+        // "关闭声音" spent 35 s of prefill, reasoned that it should call the silence
+        // tool, and then answered with the user's own words; this path has no
+        // interpretation step to get wrong, and it works with no model loaded.
+        val local = LocalIntents.parse(userText) ?: FastCommands.match(userText)
+            ?.let { LocalIntents.Action(it.tool, it.args, it.reply) }
+        val fast = local
+        if (fast != null) {
+            val spec = tools.find(fast.tool)
+            if (spec != null) {
+                _state.value = AgentState.ACTING
+                val args = Args(org.json.JSONObject(fast.args as Map<*, *>))
+                val result = try {
+                    spec.execute(args)
+                } catch (t: Throwable) {
+                    AppLog.e(TAG, "fast command ${spec.name} threw", t)
+                    "error: ${spec.name} failed (${t.javaClass.simpleName}: ${t.message})"
+                }
+                AppLog.i(TAG, "fast command: ${spec.name} -> $result")
+                append(ChatItem.Tool(spec.name, args.json.toString(), result))
+                val ok = !result.startsWith("error:")
+                append(ChatItem.Agent(if (ok) fast.reply else result))
+                _state.value = AgentState.IDLE
+                return
+            }
+        }
+
         ensureLoaded().onFailure { failure ->
             _state.value = AgentState.ERROR
             append(ChatItem.Note("Could not load the model: ${failure.message}", error = true))
@@ -381,6 +408,17 @@ object AgentRuntime {
             6. Write "final" in the same language the user wrote in, and keep it short.
             7. If the request is ambiguous, ask one short question using "final".
             8. Do not repeat a tool call that already failed in the same way.
+            9. When the user asks you to change something on the phone (sound, volume, brightness,
+               torch, ringer, alarm, timer, app), call the tool that does it. Never answer with
+               instructions for doing it by hand, and never say you cannot when a tool exists.
+            10. The direct tools: silence (关闭声音, 静音, mute), unsilence (打开声音, 取消静音),
+               set_volume, set_ringer, set_brightness, set_torch.
+
+            Examples of the shape, not of the content:
+              用户说 关闭声音 -> {"thought":"静音","tool":"silence","args":{}}
+              用户说 设一个明天七点的闹钟 -> {"thought":"闹钟","tool":"set_alarm","args":{"hour":7,"minute":0}}
+              用户说 十分钟倒计时 -> {"thought":"计时器","tool":"set_timer","args":{"minutes":10}}
+              用户说 打开蓝牙设置 -> {"thought":"设置页","tool":"open_settings","args":{"panel":"bluetooth"}}
             """.trimIndent()
         )
         sb.append("\n\nTools:\n")

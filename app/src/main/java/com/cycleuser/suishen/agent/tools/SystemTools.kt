@@ -7,7 +7,45 @@ import com.cycleuser.suishen.control.SystemController
 /** Volume, brightness, ringer, torch, alarms and the clipboard. */
 object SystemTools {
 
+    /** "10m", "1h30m", "90s", "2 hours" -> seconds. */
+    private fun parseDuration(text: String?): Int? {
+        val raw = text?.trim()?.lowercase() ?: return null
+        if (raw.isEmpty()) return null
+        val unit = Regex("(\\d+(?:\\.\\d+)?)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)")
+        var total = 0.0
+        var found = false
+        for (m in unit.findAll(raw)) {
+            val value = m.groupValues[1].toDoubleOrNull() ?: continue
+            found = true
+            total += when (m.groupValues[2].first()) {
+                'h' -> value * 3600
+                'm' -> value * 60
+                else -> value
+            }
+        }
+        if (!found) return raw.toDoubleOrNull()?.toInt()
+        return total.toInt()
+    }
+
     fun all(): List<ToolSpec> = listOf(
+        ToolSpec(
+            name = "silence",
+            signature = "",
+            description = "Silence the phone now: media, ring, notification, alarm and system volume to zero, ringer silent. No arguments. Use this for 关闭声音 / 静音 / mute / silent / turn off the sound.",
+            category = ToolCategory.SYSTEM,
+        ) {
+            SystemController.silence()
+        },
+
+        ToolSpec(
+            name = "unsilence",
+            signature = "",
+            description = "Give the sound back: ringer normal, media at half, ring and alarms audible. No arguments. Use this for 打开声音 / 取消静音 / unmute.",
+            category = ToolCategory.SYSTEM,
+        ) {
+            SystemController.unsilence()
+        },
+
         ToolSpec(
             name = "device_info",
             signature = "",
@@ -84,7 +122,7 @@ object SystemTools {
         ToolSpec(
             name = "set_alarm",
             signature = "hour, minute, label",
-            description = "Create an alarm in the clock app (24 hour time).",
+            description = "Create an alarm now, no confirm screen. hour is 0-23, minute 0-59, label optional. For 早上七点 / 7am pass hour 7; for 晚上七点 / 7pm pass hour 19.",
             category = ToolCategory.SYSTEM,
         ) { args ->
             val hour = args.int("hour", "h")
@@ -94,13 +132,27 @@ object SystemTools {
         },
 
         ToolSpec(
-            name = "set_timer",
-            signature = "seconds, label",
-            description = "Start a countdown timer in the clock app.",
+            name = "open_settings",
+            signature = "panel",
+            description = "Open a system settings page instead of describing where it is. panel is one of: wifi, bluetooth, sound, display, battery, dnd, apps, location, airplane, accessibility, language, notifications, storage, data.",
             category = ToolCategory.SYSTEM,
         ) { args ->
-            val seconds = args.int("seconds", "duration", "time", "length", "s")
-                ?: return@ToolSpec "error: set_timer needs seconds"
+            SystemController.openSettings(args.str("panel", "page", "name", "section") ?: "")
+        },
+
+        ToolSpec(
+            name = "set_timer",
+            signature = "seconds | minutes | hours | duration, label",
+            description = "Start a countdown now, no confirm screen. Pass seconds, or minutes, or hours, or duration like 10m / 1h30m. For 十分钟 pass minutes 10; for 半小时 pass minutes 30.",
+            category = ToolCategory.SYSTEM,
+        ) { args ->
+            val seconds = args.int("seconds", "s")
+                ?: args.int("minutes", "min", "m")?.times(60)
+                ?: args.int("hours", "h")?.times(3600)
+                ?: parseDuration(args.str("duration", "time", "length", "after"))
+            if (seconds == null || seconds <= 0) {
+                return@ToolSpec "error: set_timer needs seconds, minutes, hours or a duration like 10m"
+            }
             SystemController.setTimer(seconds, args.str("label", "message", "text") ?: "")
         },
 

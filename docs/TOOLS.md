@@ -54,8 +54,11 @@ by element index — coordinates go stale the moment the screen changes.
 | `set_brightness` | `level` | `WRITE_SETTINGS` (special) | Screen brightness 5–100 %. |
 | `set_ringer` | `mode` | Do-Not-Disturb access | `normal`, `vibrate`, `silent`. |
 | `set_torch` | `on` | camera | Camera flash. |
-| `set_alarm` | `hour`, `minute`, `label` | — | Asks the clock app to set an alarm (24 h). |
-| `set_timer` | `seconds`, `label` | — | Starts a countdown in the clock app. |
+| `set_alarm` | `hour`, `minute`, `label` | — | Creates an alarm through the clock app's public intent, with `SKIP_UI` on so no confirm screen appears. 24 h: 明天早上七点 is `hour: 7`, 晚上七点 is `hour: 19`. Needs `com.android.alarm.permission.SET_ALARM`, declared in the manifest. |
+| `set_timer` | `seconds` or `minutes` or `hours` or `duration`, `label` | — | Starts a countdown immediately. `duration` accepts `10m`, `1h30m`, `90s`. |
+| `silence` | — | — | Media, ring, notification and system volume to zero, ringer silent. **Alarms are left audible on purpose** and the result says so. |
+| `unsilence` | — | — | Ringer normal, media at half, ring and alarms audible again. |
+| `open_settings` | `panel` | — | Opens a settings page instead of describing where it is: `wifi`, `bluetooth`, `sound`, `display`, `battery`, `dnd`, `apps`, `location`, `airplane`, `accessibility`, `language`, `notifications`, `storage`, `data`. |
 | `clipboard_get` / `clipboard_set` | `text` | — | Read or copy clipboard text. |
 | `location` | — | location permission | Last known location. |
 | `time_now` | — | — | The phone's current date and time. |

@@ -94,7 +94,7 @@ Settings has a button for each one and the Control tab shows which are live.
 | **Control** | Live state of the accessibility service and notification listener, the whole tool catalogue, the self-test, and the log. |
 | **Settings** | Context size, threads, sampling, agent limits, whether calls and SMS are allowed at all, memory, and the log. |
 
-There are **37 tools**: `ui_dump`, `tap`, `long_press`, `swipe`, `type_text`,
+There are **40 tools**: `ui_dump`, `tap`, `long_press`, `swipe`, `type_text`,
 `press`, `launch_app`, `app_list`, `current_app`, `open_url`, `search_web`,
 `device_info`, `set_volume`, `volume`, `set_brightness`, `set_ringer`,
 `set_torch`, `set_alarm`, `set_timer`, `clipboard_get`/`set`, `location`,
@@ -189,6 +189,40 @@ hour, so the number is headroom, not something a conversation will reach.
 One more thing worth knowing: with a quantized value cache llama.cpp wants flash
 attention, so the app enables it. That is also why the cache is legal at all on
 the CPU backend.
+
+### Commands that skip the model
+
+Measured on this phone: asked "关闭声音", the 0.8B model reasoned "I need to use the
+silence tool" and then replied with the user's own words instead of calling it, and
+the same shape failed for "设一个明天早上7点的闹钟". Prefill alone costs about 30 s
+per turn, so a wrong answer is slow as well as useless.
+
+A closed set of shapes is therefore parsed on the phone and executed at once, with
+no model involved and no network:
+
+| What you say | What happens |
+| --- | --- |
+| 关闭声音 / 静音 / mute | every stream to zero, ringer silent (alarms stay audible) |
+| 打开声音 / 取消静音 | ringer normal, media at half |
+| 设一个明天早上七点的闹钟 / 晚上七点 | alarm created, no confirm screen |
+| 十分钟倒计时 / 半小时计时器 | timer started |
+| 音量调到30% / 把闹钟音量调到70% | that stream set, and the result says what it actually reached |
+| 亮度调到一半 | brightness 50% |
+| 打开蓝牙设置 / 显示设置 / 勿扰设置 | that settings page opens |
+| 打开手电筒 / 关闭手电筒 | torch on or off |
+
+Everything else - anything needing judgement, the screen, several steps, or
+arguments nobody anticipated - still goes to the model. The parser only handles a
+whole message that matches, so "关掉声音然后打开微信" is left to the agent.
+
+### Assistant button
+
+SuiShen declares `android.intent.action.ASSIST`, so it can be chosen as the phone's
+digital assistant (**Settings &rarr; Apps &rarr; Default apps &rarr; Digital
+assistant app**) and opened by whatever gesture the phone uses for it. On this
+Moto the power long-press is wired to Google's assistant and the OEM does not
+expose a way to change it from an app; the floating bubble and the notification are
+the triggers that always work.
 
 ## Requirements and setup details
 

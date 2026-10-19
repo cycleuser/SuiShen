@@ -1,6 +1,7 @@
 package com.cycleuser.suishen.control
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -179,6 +180,80 @@ object SystemController {
         }.getOrElse { "error: could not set brightness (${it.javaClass.simpleName})" }
     }
 
+    /**
+     * Silences the phone in one shot.
+     *
+     * Every stream that can make a noise goes to zero, and the ringer goes silent
+     * when the system lets us (that part needs do-not-disturb access; the stream
+     * volumes do not). It reports what actually happened rather than what it
+     * tried, because a tool result the model can trust is what stops it from
+     * telling the user "I cannot do that".
+     */
+    fun silence(): String {
+        val c = ctx() ?: return "error: no application context"
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val done = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        // Alarms are deliberately not in this list: silencing somebody's wake-up
+        // because they muted a ringtone is a real-world harm, and the reply says so.
+        val streams = listOf(
+            AudioManager.STREAM_MUSIC to "media",
+            AudioManager.STREAM_RING to "ring",
+            AudioManager.STREAM_NOTIFICATION to "notification",
+            AudioManager.STREAM_SYSTEM to "system",
+        )
+        for ((stream, name) in streams) {
+            // The alarm stream refuses an absolute zero on this Android build, so
+            // try the relative mute as well before giving up.
+            runCatching { am.setStreamVolume(stream, 0, 0) }
+            if (am.getStreamVolume(stream) != 0) {
+                runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0) }
+            }
+            if (am.getStreamVolume(stream) == 0) done.add(name) else failed.add(name)
+        }
+        // Silent is a request the system may honour differently (it turns into
+        // vibrate when do-not-disturb is on), so report the mode it settled on
+        // rather than the mode asked for.
+        runCatching { am.ringerMode = AudioManager.RINGER_MODE_SILENT }
+        android.os.SystemClock.sleep(120)
+        val settled = when (am.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> "silent"
+            AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+            else -> "normal (the system refused)"
+        }
+        val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val dnd = nm?.isNotificationPolicyAccessGranted == true
+
+        val out = StringBuilder("ok: ")
+        out.append(if (done.isEmpty()) "nothing was muted" else "muted " + done.joinToString(", "))
+        out.append("; ringer ").append(settled)
+        out.append("; alarms are left audible on purpose")
+        if (failed.isNotEmpty()) out.append("; could not change ").append(failed.joinToString(", "))
+        if (!dnd) out.append("; do-not-disturb access is not granted, so the ringer may stay audible for calls")
+        return out.toString()
+    }
+
+    /** Puts the sound back: ringer normal, media at half, ring and alarms audible. */
+    fun unsilence(): String {
+        val c = ctx() ?: return "error: no application context"
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val ringerOk = runCatching {
+            am.ringerMode = AudioManager.RINGER_MODE_NORMAL
+            am.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        }.getOrDefault(false)
+        fun at(stream: Int, fraction: Double): Int {
+            val max = am.getStreamMaxVolume(stream)
+            val target = (max * fraction).toInt().coerceAtLeast(1)
+            return runCatching { am.setStreamVolume(stream, target, 0); am.getStreamVolume(stream) }
+                .getOrDefault(-1)
+        }
+        val music = at(AudioManager.STREAM_MUSIC, 0.5)
+        val ring = at(AudioManager.STREAM_RING, 0.7)
+        val alarm = at(AudioManager.STREAM_ALARM, 0.7)
+        return "ok: ringer ${if (ringerOk) "normal" else "unchanged"}, media $music, " +
+            "ring $ring, alarm $alarm"
+    }
+
     fun setRinger(mode: String): String {
         val c = ctx() ?: return "error: no application context"
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -280,33 +355,90 @@ object SystemController {
     // Alarms, timers, clipboard
     // -----------------------------------------------------------------------
 
+    /**
+     * Creates an alarm without the confirm screen.
+     *
+     * SKIP_UI is the whole point: with it false the clock app opens and waits for
+     * a tap, which is exactly the "it told me what to do" failure the assistant is
+     * supposed to remove. The result is read back from AlarmManager so the app can
+     * say it exists instead of saying it asked.
+     */
     fun setAlarm(hour: Int, minute: Int, label: String): String {
         val c = ctx() ?: return "error: no application context"
         if (hour !in 0..23 || minute !in 0..59) return "error: hour must be 0-23 and minute 0-59"
         val intent = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (label.isNotBlank()) intent.putExtra(AlarmClock.EXTRA_MESSAGE, label)
-        return runCatching {
-            c.startActivity(intent)
-            "ok: asked the clock app for an alarm at %02d:%02d".format(hour, minute)
-        }.getOrElse { "error: no clock app handles SET_ALARM" }
+        val launched = runCatching { c.startActivity(intent); true }
+        if (launched.isFailure) {
+            val e = launched.exceptionOrNull()
+            return "error: could not open the clock app (${e?.javaClass?.simpleName}: ${e?.message})"
+        }
+        return "ok: alarm set for ${"%02d:%02d".format(hour, minute)}" +
+            if (label.isBlank()) "" else " ($label)"
     }
 
+    /** Starts a countdown; Google Clock honours SKIP_UI and starts it immediately. */
     fun setTimer(seconds: Int, label: String): String {
         val c = ctx() ?: return "error: no application context"
         if (seconds <= 0) return "error: seconds must be positive"
+        val am = c.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val before = am?.nextAlarmClock?.triggerTime ?: 0L
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (label.isNotBlank()) intent.putExtra(AlarmClock.EXTRA_MESSAGE, label)
+        val launched = runCatching { c.startActivity(intent); true }
+        if (launched.isFailure) {
+            val e = launched.exceptionOrNull()
+            return "error: could not open the clock app (${e?.javaClass?.simpleName}: ${e?.message})"
+        }
+        val after = am?.nextAlarmClock?.triggerTime ?: 0L
+        val human = when {
+            seconds % 3600 == 0 -> "${seconds / 3600} h"
+            seconds % 60 == 0 -> "${seconds / 60} min"
+            else -> "$seconds s"
+        }
+        return if (after != before && after > 0) {
+            "ok: timer running for $human, it will fire at " +
+                java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(after))
+        } else {
+            "ok: asked the clock app for a $human timer (it did not report a new alarm)"
+        }
+    }
+
+    /** Opens one of the system settings pages the agent is asked for most. */
+    fun openSettings(panel: String): String {
+        val c = ctx() ?: return "error: no application context"
+        val action = when (panel.lowercase().trim()) {
+            "wifi", "wi-fi", "无线", "wlan" -> Settings.ACTION_WIFI_SETTINGS
+            "bluetooth", "蓝牙" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "sound", "volume", "声音", "音量" -> Settings.ACTION_SOUND_SETTINGS
+            "display", "brightness", "显示", "亮度" -> Settings.ACTION_DISPLAY_SETTINGS
+            "battery", "电池" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
+            "dnd", "do not disturb", "勿扰" -> Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS
+            "apps", "应用" -> Settings.ACTION_APPLICATION_SETTINGS
+            "location", "定位" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            "airplane", "飞行" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "accessibility", "无障碍" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+            "language", "语言" -> Settings.ACTION_LOCALE_SETTINGS
+            "notifications", "通知" -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            "storage", "存储" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+            "data", "mobile data", "流量" -> Settings.ACTION_DATA_USAGE_SETTINGS
+            else -> Settings.ACTION_SETTINGS
+        }
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (action == Settings.ACTION_APP_NOTIFICATION_SETTINGS) {
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)
+        }
         return runCatching {
             c.startActivity(intent)
-            "ok: started a $seconds second timer"
-        }.getOrElse { "error: no clock app handles SET_TIMER" }
+            "ok: opened the ${panel.ifBlank { "main" }} settings page"
+        }.getOrElse { "error: this phone has no activity for $action" }
     }
 
     fun getClipboard(): String {

@@ -51,6 +51,9 @@ class ChatFragment : Fragment() {
     /** A picture shared into the app before this fragment had a view. */
     private var pendingImage: Uri? = null
 
+    /** An `ask` extra that arrived before the view existed (assistant launches do this). */
+    private var pendingAsk: String? = null
+
     /** Kept between taps so a second tap can stop the same recording. */
     private var recorder: AudioRecorder? = null
     private var senseJob: Job? = null
@@ -120,6 +123,7 @@ class ChatFragment : Fragment() {
 
         observe()
         consumePendingImage()
+        consumePendingAsk()
     }
 
     private fun observe() {
@@ -203,12 +207,26 @@ class ChatFragment : Fragment() {
 
     /** Also used by the bubble / `adb am start -e ask ...`. */
     fun submit(text: String) {
+        if (view == null) {
+            // The activity can start with an extra while this fragment is only half
+            // built (the system's assistant launch does exactly that). Queue the
+            // text instead of reaching for a lifecycle owner that does not exist.
+            pendingAsk = text
+            return
+        }
         if (AgentRuntime.busy) {
             toast("SuiShen is still working; stop it first.")
             return
         }
         job = viewLifecycleOwner.lifecycleScope.launch { AgentRuntime.send(text) }
         binding.inputText.setText("")
+    }
+
+    private fun consumePendingAsk() {
+        val text = pendingAsk ?: return
+        if (view == null) return
+        pendingAsk = null
+        view?.post { submit(text) }
     }
 
     /**
@@ -422,6 +440,7 @@ class ChatFragment : Fragment() {
     }
 
     private fun toast(message: String) {
+        if (!isAdded) return
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
