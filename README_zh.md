@@ -20,9 +20,9 @@
 
 [English README](README.md)
 
-| 对话 | 模型 | 控制 |
-| --- | --- | --- |
-| ![对话](docs/screenshots/chat.png) | ![模型](docs/screenshots/models.png) | ![控制](docs/screenshots/control.png) |
+| 对话 | 书架 | 阅读器 | 控制 |
+| --- | --- | --- | --- |
+| ![对话](docs/screenshots/chat.png) | ![书架](docs/screenshots/shelf.png) | ![阅读器](docs/screenshots/reader.png) | ![控制](docs/screenshots/control.png) |
 
 
 ## 为什么做这个

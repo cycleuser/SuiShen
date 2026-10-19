@@ -21,9 +21,9 @@ one agent round trip                    ~20 s  (question -> tool -> answer)
 self-test           no failures, 1 warning
 ```
 
-| Chat | Models | Control |
-| --- | --- | --- |
-| ![Chat](docs/screenshots/chat.png) | ![Models](docs/screenshots/models.png) | ![Control](docs/screenshots/control.png) |
+| Chat | Shelf | Reader | Control |
+| --- | --- | --- | --- |
+| ![Chat](docs/screenshots/chat.png) | ![Shelf](docs/screenshots/shelf.png) | ![Reader](docs/screenshots/reader.png) | ![Control](docs/screenshots/control.png) |
 
 
 ## Why this exists
