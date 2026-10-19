@@ -3,6 +3,7 @@ package com.cycleuser.suishen.ui
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -19,6 +20,7 @@ import com.cycleuser.suishen.databinding.ItemMessageBinding
  */
 class MessageAdapter(
     private val showToolCalls: () -> Boolean,
+    private val onLongPress: (ChatItem) -> Unit = {},
 ) : ListAdapter<ChatItem, MessageAdapter.Row>(DIFF) {
 
     class Row(val binding: ItemMessageBinding) : RecyclerView.ViewHolder(binding.root)
@@ -31,6 +33,16 @@ class MessageAdapter(
         val binding = holder.binding
         val res = binding.root.resources
 
+        // Two gestures, one per target, so neither gets in the other's way:
+        // pressing on the text itself keeps Android's own selection handles (copy a
+        // sentence, share a line), while pressing the bubble's padding or the small
+        // role label opens the row menu (copy the whole row, quote it back).
+        val rowMenu = View.OnLongClickListener {
+            onLongPress(item)
+            true
+        }
+        binding.bubble.setOnLongClickListener(rowMenu)
+        binding.meta.setOnLongClickListener(rowMenu)
         binding.meta.visibility = android.view.View.VISIBLE
         binding.text.typeface = Typeface.DEFAULT
         binding.text.textSize = 15f

@@ -1,5 +1,8 @@
 package com.cycleuser.suishen.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -21,6 +24,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.cycleuser.suishen.R
 import com.cycleuser.suishen.agent.AgentRuntime
 import com.cycleuser.suishen.agent.AgentState
+import com.cycleuser.suishen.agent.ChatItem
 import com.cycleuser.suishen.databinding.FragmentChatBinding
 import com.cycleuser.suishen.llm.AudioRecorder
 import com.cycleuser.suishen.llm.SenseEngine
@@ -97,7 +101,10 @@ class ChatFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
-        adapter = MessageAdapter { prefs.showToolCalls }
+        adapter = MessageAdapter(
+            showToolCalls = { prefs.showToolCalls },
+            onLongPress = { item -> messageMenu(item) },
+        )
 
         binding.messages.layoutManager = LinearLayoutManager(requireContext())
         binding.messages.adapter = adapter
@@ -358,6 +365,52 @@ class ChatFragment : Fragment() {
      * user in charge.
      */
     /** Text placed in the box by another screen (the shelf), not sent. */
+    /**
+     * Long-press on a row: copy it, or quote it back into the input.
+     *
+     * Copying is the thing people actually want from a phone assistant - a paragraph
+     * of a past paper, a list the model just made - and without it the only way to
+     * move text out of the app is to select it by hand inside a bubble.
+     */
+    private fun messageMenu(item: ChatItem) {
+        val text = when (item) {
+            is ChatItem.User -> item.text
+            is ChatItem.Agent -> item.text
+            is ChatItem.Tool -> listOf(item.name, item.args, item.result)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            is ChatItem.Note -> item.text
+        }
+        if (text.isBlank()) return
+        val preview = text.replace('\n', ' ').trim().take(48)
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(preview)
+            .setItems(
+                arrayOf(
+                    getString(R.string.chat_copy),
+                    getString(R.string.chat_quote),
+                    getString(R.string.chat_share),
+                ),
+            ) { dialog, which ->
+                when (which) {
+                    0 -> copyText(text)
+                    1 -> prefill(text.lines().joinToString("\n") { "> $it" } + "\n")
+                    2 -> startActivity(
+                        Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, text)
+                    )
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun copyText(text: String) {
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("SuiShen", text))
+        toast(getString(R.string.chat_copied))
+    }
+
     fun prefill(text: String) {
         if (view == null) {
             pendingPrefill = text
