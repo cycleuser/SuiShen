@@ -7,6 +7,7 @@ import com.cycleuser.suishen.llm.ChatMessage
 import com.cycleuser.suishen.llm.ContextOverflowException
 import com.cycleuser.suishen.llm.LlamaEngine
 import com.cycleuser.suishen.llm.SamplingParams
+import com.cycleuser.suishen.R
 import com.cycleuser.suishen.util.AppLog
 import com.cycleuser.suishen.util.MemoryStore
 import com.cycleuser.suishen.util.Power
@@ -182,16 +183,16 @@ object AgentRuntime {
     // The loop
     // -----------------------------------------------------------------------
 
-    suspend fun send(userText: String) {
+    suspend fun send(userText: String, speak: Boolean = false) {
         // A generation can run for minutes and it can run with the screen off.
         // Holding a partial wake lock for its duration is what stops the cpu
         // from idling between tokens and stretching the answer out.
         Power.withAwakeCpu(appContext, "cycleuser:generate") {
-            sendLocked(userText)
+            sendLocked(userText, speak)
         }
     }
 
-    private suspend fun sendLocked(userText: String) {
+    private suspend fun sendLocked(userText: String, speak: Boolean = false) {
         if (busy) {
             AppLog.w(TAG, "send ignored: already busy")
             return
@@ -204,7 +205,7 @@ object AgentRuntime {
         // tool, and then answered with the user's own words; this path has no
         // interpretation step to get wrong, and it works with no model loaded.
         val local = LocalIntents.parse(userText) ?: FastCommands.match(userText)
-            ?.let { LocalIntents.Action(it.tool, it.args, it.reply) }
+            ?.let { LocalIntents.Action(it.tool, it.args, it.replyRes, it.replyText) }
         val fast = local
         if (fast != null) {
             val spec = tools.find(fast.tool)
@@ -220,7 +221,7 @@ object AgentRuntime {
                 AppLog.i(TAG, "fast command: ${spec.name} -> $result")
                 append(ChatItem.Tool(spec.name, args.json.toString(), result))
                 val ok = !result.startsWith("error:")
-                append(ChatItem.Agent(if (ok) fast.reply else result))
+                append(ChatItem.Agent(if (ok) replyTextFor(fast) else result))
                 _state.value = AgentState.IDLE
                 return
             }
@@ -316,7 +317,7 @@ object AgentRuntime {
             if (parsed.isFinal) {
                 val answer = parsed.final.orEmpty().trim()
                 append(ChatItem.Agent(answer.ifEmpty { "(no answer)" }))
-                if (prefs.speakReplies) Speaker.speak(answer)
+                if (speak || prefs.speakReplies) Speaker.speak(answer)
                 compactHistory(aggressive = false)
                 _state.value = AgentState.IDLE
                 _statusLine.value = "done in $step step(s)"
@@ -499,6 +500,18 @@ object AgentRuntime {
         }
         return sb.toString()
     }
+
+    /** Turns the local command's reply resource into text in the app's language. */
+    private fun replyTextFor(action: LocalIntents.Action): String = runCatching {
+        when (action.replyRes) {
+            R.string.say_volume ->
+                appContext.getString(action.replyRes, action.replyText, action.replyNumber)
+            R.string.say_brightness -> appContext.getString(action.replyRes, action.replyNumber)
+            R.string.say_alarm, R.string.say_timer, R.string.say_settings ->
+                appContext.getString(action.replyRes, action.replyText)
+            else -> appContext.getString(action.replyRes)
+        }
+    }.getOrDefault("${action.tool}: done")
 
     /** Fresh facts go in the user turn so the system prompt stays cacheable. */
     internal fun withFreshContext(userText: String): String {

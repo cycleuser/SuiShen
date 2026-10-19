@@ -10,11 +10,8 @@
 #     bring it back until the setting is written again.
 set -euo pipefail
 
-: "${ANDROID_HOME:=${HOME}/Library/Android/sdk}"
-adb="${ANDROID_HOME}/platform-tools/adb"
-[[ -x "${adb}" ]] || adb="adb"
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-pkg="com.cycleuser.suishen"
 svc="${pkg}/${pkg}.control.SuiShenAccessibilityService"
 listener="${pkg}/${pkg}.control.SuiShenNotificationListener"
 

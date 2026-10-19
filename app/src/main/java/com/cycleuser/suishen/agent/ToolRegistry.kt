@@ -2,6 +2,7 @@ package com.cycleuser.suishen.agent
 
 import com.cycleuser.suishen.agent.tools.AppTools
 import com.cycleuser.suishen.agent.tools.CommTools
+import com.cycleuser.suishen.agent.tools.LibraryTools
 import com.cycleuser.suishen.agent.tools.MemoryTools
 import com.cycleuser.suishen.agent.tools.NotifyTools
 import com.cycleuser.suishen.agent.tools.ScreenTools
@@ -25,6 +26,7 @@ class ToolRegistry(prefs: Prefs) {
         if (prefs.allowCommTools) addAll(CommTools.all())
         addAll(NotifyTools.all())
         addAll(MemoryTools.all())
+        addAll(LibraryTools.all())
     }
 
     private val byNormalisedName: Map<String, ToolSpec> =
@@ -118,6 +120,10 @@ class ToolRegistry(prefs: Prefs) {
             "clipboard_set" to listOf("复制", "copy"),
             "location" to listOf("位置", "定位", "location", "gps"),
             "time_now" to listOf("几点", "时间", "日期", "time", "date"),
+            "library_search" to listOf("书", "作品", "小说", "诗", "文学", "名著", "诺贝尔", "诺奖",
+                "作者", "读", "book", "novel", "poem", "literature", "author", "read "),
+            "library_read" to listOf("读", "看看", "原文", "开头", "章节", "read ", "excerpt", "passage"),
+            "library_find" to listOf("原文", "引用", "哪一句", "句子", "quote", "line", "phrase"),
         )
 
     companion object {

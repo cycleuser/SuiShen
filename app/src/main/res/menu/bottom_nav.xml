@@ -9,6 +9,10 @@
         android:icon="@drawable/ic_models"
         android:title="@string/tab_models" />
     <item
+        android:id="@+id/nav_library"
+        android:icon="@drawable/ic_library"
+        android:title="@string/tab_library" />
+    <item
         android:id="@+id/nav_caps"
         android:icon="@drawable/ic_control"
         android:title="@string/tab_capabilities" />

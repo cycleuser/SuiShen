@@ -187,19 +187,29 @@ class CapsFragment : Fragment() {
         binding.selftestOutput.text = getString(R.string.selftest_running) + "\n"
         binding.selftestButton.isEnabled = false
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        // The suite takes minutes and the user may walk away, rotate, or let the
+        // screen lock. Every UI touch therefore checks that the view is still
+        // there: the first version reached for viewLifecycleOwner from the step
+        // callback and crashed the test run (and with it the report) when the
+        // fragment had been torn down.
+        val context = requireContext().applicationContext
+        val owner = viewLifecycleOwner
+        owner.lifecycleScope.launch {
             val report = withContext(Dispatchers.Default) {
-                SelfTest.run(requireContext().applicationContext, prefs) { step ->
-                    // Steps arrive on a worker thread; hop back for the UI.
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        binding.selftestOutput.append("[${step.verdict}] ${step.name}\n")
+                SelfTest.run(context, prefs) { step ->
+                    owner.lifecycleScope.launch {
+                        if (isAdded && view != null) {
+                            binding.selftestOutput.append("[${step.verdict}] ${step.name}\n")
+                        }
                     }
                 }
             }
-            binding.selftestOutput.append("\n$report")
-            binding.selftestButton.isEnabled = true
+            if (isAdded && view != null) {
+                binding.selftestOutput.append("\n$report")
+                binding.selftestButton.isEnabled = true
+                toast(getString(R.string.selftest_saved, SelfTest.REPORT_NAME))
+            }
             selfTestRunning = false
-            toast(getString(R.string.selftest_saved, SelfTest.REPORT_NAME))
         }
     }
 

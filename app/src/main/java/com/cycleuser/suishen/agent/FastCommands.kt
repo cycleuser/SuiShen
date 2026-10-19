@@ -23,29 +23,30 @@ object FastCommands {
     data class Match(
         val tool: String,
         val args: Map<String, Any?>,
-        /** Shown to the user instead of a model answer. */
-        val reply: String,
+        /** String resource for the confirmation shown instead of a model answer. */
+        val replyRes: Int,
+        val replyText: String = "",
     )
 
-    private fun m(tool: String, reply: String, vararg args: Pair<String, Any?>): Match =
-        Match(tool, args.toMap(), reply)
+    private fun m(tool: String, replyRes: Int, vararg args: Pair<String, Any?>): Match =
+        Match(tool, args.toMap(), replyRes)
 
     private val table: Map<String, Match> = buildMap {
         // Mute
         listOf(
             "关闭声音", "关掉声音", "关声音", "静音", "声音关掉", "声音关了", "别响了", "不要响",
             "mute", "silence", "silent", "turn off the sound", "turn off sound", "mute the phone",
-        ).forEach { put(it, m("silence", "已静音。")) }
+        ).forEach { put(it, m("silence", com.cycleuser.suishen.R.string.say_muted)) }
         // Unmute
         listOf(
             "打开声音", "开声音", "取消静音", "恢复声音", "声音打开", "取消静音模式",
             "unmute", "unsilence", "turn on the sound", "sound on",
-        ).forEach { put(it, m("unsilence", "声音已恢复。")) }
+        ).forEach { put(it, m("unsilence", com.cycleuser.suishen.R.string.say_unmuted)) }
         // Torch
         listOf("打开手电筒", "开手电筒", "开手电", "手电筒打开", "torch on", "flashlight on")
-            .forEach { put(it, m("set_torch", "手电筒已打开。", "on" to true)) }
+            .forEach { put(it, m("set_torch", com.cycleuser.suishen.R.string.say_torch_on, "on" to true)) }
         listOf("关闭手电筒", "关手电筒", "关手电", "手电筒关闭", "torch off", "flashlight off")
-            .forEach { put(it, m("set_torch", "手电筒已关闭。", "on" to false)) }
+            .forEach { put(it, m("set_torch", com.cycleuser.suishen.R.string.say_torch_off, "on" to false)) }
     }
 
     /**

@@ -54,6 +54,12 @@ class ChatFragment : Fragment() {
     /** An `ask` extra that arrived before the view existed (assistant launches do this). */
     private var pendingAsk: String? = null
 
+    /** Text another screen asked to place in the box before the view existed. */
+    private var pendingPrefill: String? = null
+
+    /** True when the current recording should be sent instead of inserted. */
+    private var voiceTurn = false
+
     /** Kept between taps so a second tap can stop the same recording. */
     private var recorder: AudioRecorder? = null
     private var senseJob: Job? = null
@@ -96,9 +102,25 @@ class ChatFragment : Fragment() {
         binding.messages.layoutManager = LinearLayoutManager(requireContext())
         binding.messages.adapter = adapter
 
+        binding.chipMute.setOnClickListener { submit(getString(R.string.suggest_mute)) }
+        binding.chipTimer.setOnClickListener { submit(getString(R.string.suggest_timer)) }
+        binding.chipScreen.setOnClickListener { submit(getString(R.string.suggest_screen)) }
+        binding.chipShelf.setOnClickListener {
+            // Not a command: open the shelf and let the user pick a book.
+            (activity as? MainActivity)?.openTab(R.id.nav_library)
+        }
+
         binding.sendButton.setOnClickListener { send() }
         binding.stopButton.setOnClickListener { AgentRuntime.cancel() }
         binding.micButton.setOnClickListener { listen() }
+        binding.micButton.setOnLongClickListener {
+            // Hold to talk: the transcription is sent straight to the agent and the
+            // answer is spoken. Tap still dictates into the box, so a long sentence
+            // can be edited before it goes.
+            voiceTurn = true
+            listen()
+            true
+        }
         binding.imageButton.setOnClickListener { pickImage() }
         binding.inputText.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -124,6 +146,7 @@ class ChatFragment : Fragment() {
         observe()
         consumePendingImage()
         consumePendingAsk()
+        consumePendingPrefill()
     }
 
     private fun observe() {
@@ -133,6 +156,9 @@ class ChatFragment : Fragment() {
                 launch {
                     AgentRuntime.items.collect { list ->
                         adapter.submitList(list)
+                        // The suggestions are a first-run affordance; once there is
+                        // a conversation they are just clutter above the input.
+                        binding.suggestions.isVisible = list.isEmpty()
                         if (list.isNotEmpty()) scrollToBottom()
                     }
                 }
@@ -206,7 +232,7 @@ class ChatFragment : Fragment() {
     }
 
     /** Also used by the bubble / `adb am start -e ask ...`. */
-    fun submit(text: String) {
+    fun submit(text: String, speak: Boolean = false) {
         if (view == null) {
             // The activity can start with an extra while this fragment is only half
             // built (the system's assistant launch does exactly that). Queue the
@@ -218,7 +244,7 @@ class ChatFragment : Fragment() {
             toast("SuiShen is still working; stop it first.")
             return
         }
-        job = viewLifecycleOwner.lifecycleScope.launch { AgentRuntime.send(text) }
+        job = viewLifecycleOwner.lifecycleScope.launch { AgentRuntime.send(text, speak) }
         binding.inputText.setText("")
     }
 
@@ -299,6 +325,8 @@ class ChatFragment : Fragment() {
                 }
                 if (result.text.isBlank()) {
                     toast(getString(R.string.chat_mic_nothing))
+                } else if (voiceTurn) {
+                    submit(result.text, speak = true)
                 } else {
                     appendToInput(result.text)
                 }
@@ -307,6 +335,7 @@ class ChatFragment : Fragment() {
                 toast(t.message ?: getString(R.string.chat_mic_failed))
             } finally {
                 binding.micButton.alpha = 1f
+                voiceTurn = false
             }
         }
     }
@@ -328,6 +357,22 @@ class ChatFragment : Fragment() {
      * misheard sentence; leaving the text editable costs one tap and keeps the
      * user in charge.
      */
+    /** Text placed in the box by another screen (the shelf), not sent. */
+    fun prefill(text: String) {
+        if (view == null) {
+            pendingPrefill = text
+            return
+        }
+        appendToInput(text)
+    }
+
+    private fun consumePendingPrefill() {
+        val text = pendingPrefill ?: return
+        if (view == null) return
+        pendingPrefill = null
+        view?.post { appendToInput(text) }
+    }
+
     private fun appendToInput(text: String) {
         val current = binding.inputText.text?.toString().orEmpty()
         val merged = when {

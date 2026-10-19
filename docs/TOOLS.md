@@ -15,6 +15,18 @@ will fail. Tools marked *risky* ask for confirmation first when
 The full protocol (one JSON object per step, forced by a grammar) is in
 [ARCHITECTURE.md](ARCHITECTURE.md#the-agent-protocol).
 
+## Offline shelf
+
+Needs `files/library/library.db`, built with `scripts/build_library.py` from the ZIM
+archives. Three tools, because the corpus is a thousand whole books: a single
+search-everything tool would fill the context with the wrong passages.
+
+| Tool | Arguments | Risky | What it does |
+| --- | --- | --- | --- |
+| `library_search` | `query`, `limit` | — | Finds works by title, author, year or collection. Returns id, author, title, collection, length. |
+| `library_read` | `id`, `start`, `chars` | — | Reads a slice. `start` 1 skips the front matter (a table of contents is not an opening) and begins at the first real paragraph. |
+| `library_find` | `id`, `phrase`, `limit` | — | Finds a phrase inside one work and returns snippets with context, for quoting. |
+
 ## Screen
 
 Needs the accessibility service. Read the screen with `ui_dump` first, then act

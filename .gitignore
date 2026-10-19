@@ -32,3 +32,6 @@ selftest-report.txt
 .idea/
 *.iml
 .DS_Store
+
+# Local machine paths and secrets
+.env.local

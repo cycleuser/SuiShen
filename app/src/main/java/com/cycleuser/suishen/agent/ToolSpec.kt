@@ -10,6 +10,7 @@ enum class ToolCategory(val heading: String) {
     COMMS("People (calls, SMS, contacts)"),
     NOTIFY("Notifications"),
     MEMORY("Memory"),
+    LIBRARY("Offline shelf (books on this phone)"),
     META("Meta"),
 }
 

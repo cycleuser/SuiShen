@@ -1,0 +1,395 @@
+package com.cycleuser.suishen.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.text.Spannable
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.EditText
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.cycleuser.suishen.R
+import com.cycleuser.suishen.databinding.ActivityReaderBinding
+import com.cycleuser.suishen.library.Library
+import com.cycleuser.suishen.library.Notes
+import com.cycleuser.suishen.util.ReaderTts
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * A work, full screen, selectable, with its place remembered.
+ *
+ * Long-pressing text brings the usual copy bar plus three of ours: ask the model
+ * about the passage, keep it as a note, or send the whole passage to the chat. The
+ * point is that reading and talking about what you read are the same screen.
+ */
+class ReaderActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_WORK_ID = "work_id"
+        private const val MENU_ASK = 1001
+        private const val MENU_NOTE = 1002
+        private const val MENU_CHAT = 1003
+    }
+
+    private lateinit var binding: ActivityReaderBinding
+    private var work: Library.Work? = null
+    private var body: String = ""
+    private var savedOffset = 0
+    /** Characters shown at once; the rest loads on scroll for very long works. */
+    private var windowStart = 0
+    private var windowEnd = 0
+    private var reader: ReaderTts? = null
+    private var highlightFrom = 0
+    private var highlightTo = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityReaderBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        com.cycleuser.suishen.util.Insets.apply(binding.root)
+
+        val id = intent.getLongExtra(EXTRA_WORK_ID, 0L)
+        binding.readerToolbar.setNavigationOnClickListener { finish() }
+        binding.readerToolbar.inflateMenu(R.menu.reader_menu)
+        binding.readerToolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_reader_notes -> {
+                    startActivity(Intent(this, NotesActivity::class.java))
+                    true
+                }
+                R.id.action_reader_play -> {
+                    toggleSpeech()
+                    true
+                }
+                R.id.action_reader_bigger -> {
+                    setTextSize(readingSize() + 1f)
+                    true
+                }
+                R.id.action_reader_smaller -> {
+                    setTextSize(readingSize() - 1f)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        lifecycleScope.launch {
+            val pair = withContext(Dispatchers.IO) { Library.text(this@ReaderActivity, id) }
+            if (pair == null) {
+                binding.readerStatus.text = getString(R.string.reader_missing)
+                return@launch
+            }
+            val (w, text) = pair
+            work = w
+            body = text
+            binding.readerToolbar.title = w.label()
+            binding.readerStatus.text = getString(R.string.reader_status, w.book, text.length)
+            showWindow(0)
+            reader = ReaderTts(
+                context = this@ReaderActivity,
+                onChunk = { index -> onChunk(index) },
+                onFinished = {
+                    runOnUiThread {
+                        binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+                            ?.setIcon(R.drawable.ic_play)
+                        clearHighlight()
+                    }
+                },
+            ).also { it.setText(text) }
+
+            savedOffset = withContext(Dispatchers.IO) { Notes.progress(this@ReaderActivity, w.id) }
+            if (savedOffset > 0) {
+                // Put the reader back where it was left, so a book is a place and
+                // not a file you reopen at the first page every time.
+                binding.readerScroll.post {
+                    val layout = binding.readerText.layout ?: return@post
+                    val line = layout.getLineForOffset(savedOffset.coerceIn(0, text.length - 1))
+                    binding.readerScroll.scrollTo(0, layout.getLineTop(line))
+                }
+            }
+        }
+
+        installSelectionActions()
+        binding.readerText.textSize = readingSize()
+        binding.readerScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            persistPosition()
+            updateProgress()
+            maybeLoadNextWindow()
+        }
+    }
+
+    override fun onPause() {
+        persistPosition()
+        reader?.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        reader?.shutdown()
+        reader = null
+        super.onDestroy()
+    }
+
+    /**
+     * Shows a slice of the work, not the whole thing.
+     *
+     * Shakespeare's complete works are 5.3 million characters; handing that to one
+     * TextView means laying out a hundred thousand paragraphs before the first
+     * frame, which reads as a hang. A window of 240k characters is about a hundred
+     * pages and renders at once; scrolling to the end brings the next window.
+     */
+    private fun showWindow(start: Int) {
+        val from = start.coerceIn(0, (body.length - 1).coerceAtLeast(0))
+        val to = (from + WINDOW).coerceAtMost(body.length)
+        windowStart = from
+        windowEnd = to
+        val slice = body.substring(from, to)
+        binding.readerText.text = slice
+        binding.readerScroll.scrollTo(0, 0)
+        binding.readerStatus.text = if (to < body.length) {
+            getString(R.string.reader_window, from + 1, to, body.length)
+        } else {
+            getString(R.string.reader_window_end, from + 1, body.length)
+        }
+    }
+
+    /** Persisted in preferences: a reader should not have to re-pick a size. */
+    private fun readingSize(): Float =
+        getSharedPreferences("cycleuser", MODE_PRIVATE).getFloat("reader_text_size", 17f)
+            .coerceIn(12f, 28f)
+
+    private fun setTextSize(size: Float) {
+        val clamped = size.coerceIn(12f, 28f)
+        getSharedPreferences("cycleuser", MODE_PRIVATE).edit()
+            .putFloat("reader_text_size", clamped).apply()
+        binding.readerText.textSize = clamped
+    }
+
+    /** The thin bar under the text: how far into the work this screen is. */
+    private fun updateProgress() {
+        val child = binding.readerScroll.getChildAt(0) ?: return
+        val span = (child.height - binding.readerScroll.height).coerceAtLeast(1)
+        val fraction = binding.readerScroll.scrollY.toFloat() / span
+        val overall = (windowStart + (windowEnd - windowStart) * fraction) / body.length.coerceAtLeast(1)
+        binding.readerProgress.setProgressCompat((overall * 1000).toInt().coerceIn(0, 1000), true)
+    }
+
+    /** Play or pause the spoken version, starting from what is on screen. */
+    private fun toggleSpeech() {
+        val r = reader
+        com.cycleuser.suishen.util.AppLog.i("reader", "toggleSpeech reader=${r != null} speaking=${r?.isSpeaking}")
+        if (r == null) return
+        val item = binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+        if (r.isSpeaking) {
+            r.pause()
+            item?.setIcon(R.drawable.ic_play)
+            return
+        }
+        r.prepare(this) { ok ->
+            com.cycleuser.suishen.util.AppLog.i("reader", "tts ready=$ok")
+            if (!ok) {
+                android.widget.Toast.makeText(this, R.string.reader_no_tts, android.widget.Toast.LENGTH_SHORT).show()
+                return@prepare
+            }
+            val from = chunkAt(visibleOffset())
+            r.start(from)
+            item?.setIcon(R.drawable.ic_pause)
+        }
+    }
+
+    private val WINDOW = 240_000
+
+    private fun chunkAt(offset: Int): Int {
+        val chunks = ReaderTts.split(body)
+        val index = chunks.indexOfFirst { offset < it.end }
+        return if (index < 0) 0 else index
+    }
+
+    /** Character offset at the top of the visible area. */
+    private fun visibleOffset(): Int {
+        val layout = binding.readerText.layout ?: return 0
+        val line = layout.getLineForVertical(binding.readerScroll.scrollY)
+        return layout.getLineStart(line)
+    }
+
+    /** Highlight the spoken chunk and keep it on screen. */
+    private fun onChunk(index: Int) {
+        runOnUiThread {
+            val chunk = ReaderTts.split(body).getOrNull(index) ?: return@runOnUiThread
+            highlightFrom = chunk.start
+            highlightTo = chunk.end
+            highlight(chunk.start, chunk.end)
+            binding.readerText.post {
+                val layout = binding.readerText.layout ?: return@post
+                val line = layout.getLineForOffset(chunk.start.coerceIn(0, body.length - 1))
+                binding.readerScroll.smoothScrollTo(0, layout.getLineTop(line))
+            }
+        }
+    }
+
+    private fun clearHighlight() {
+        highlightFrom = 0
+        highlightTo = 0
+        binding.readerText.text = body
+    }
+
+    /** At the bottom of the window, continue with the next slice. */
+    private fun maybeLoadNextWindow() {
+        if (windowEnd >= body.length) return
+        val child = binding.readerScroll.getChildAt(0) ?: return
+        val remaining = child.height - (binding.readerScroll.scrollY + binding.readerScroll.height)
+        if (remaining < 600) {
+            val next = windowEnd
+            showWindow(next)
+            Notes.saveProgress(this, work?.id ?: return, next)
+        }
+    }
+
+    private fun persistPosition() {
+        val w = work ?: return
+        val y = binding.readerScroll.scrollY
+        val layout = binding.readerText.layout ?: return
+        val line = layout.getLineForVertical(y)
+        val offset = layout.getLineStart(line)
+        if (offset != savedOffset) {
+            savedOffset = offset
+            Notes.saveProgress(this, w.id, offset)
+        }
+    }
+
+    /**
+     * Long-press picks a sentence and offers four things to do with it.
+     *
+     * The platform's own text selection is deliberately not used: on this Android
+     * build a long-press inside a selectable TextView crashes in
+     * `Editor.startDragAndDrop` ("drag shadow dimensions must be positive"), and a
+     * reader that dies when you touch a paragraph is worse than no selection at
+     * all. Picking a whole sentence is also the right unit for literature - a word
+     * is too small to ask about, a page is too much.
+     */
+    private fun installSelectionActions() {
+        var downX = 0f
+        var downY = 0f
+        binding.readerText.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    // A long press is a down and an up at almost the same place; the
+                    // handler below also fires, and the span is cleared here.
+                }
+            }
+            false
+        }
+        binding.readerText.setOnLongClickListener { v ->
+            val textView = v as android.widget.TextView
+            val layout = textView.layout ?: return@setOnLongClickListener false
+            val line = layout.getLineForVertical(downY.toInt())
+            val offset = layout.getOffsetForHorizontal(line, downX).coerceIn(0, textView.text.length)
+            val (startAt, endAt) = sentenceAround(textView.text.toString(), offset)
+            if (endAt <= startAt) return@setOnLongClickListener false
+            val quote = textView.text.subSequence(startAt, endAt).toString().trim()
+            if (quote.isBlank()) return@setOnLongClickListener true
+            highlight(startAt, endAt)
+            showActions(quote)
+            true
+        }
+    }
+
+    /** The sentence that contains [offset], bounded by newlines and end punctuation. */
+    private fun sentenceAround(body: String, offset: Int): Pair<Int, Int> {
+        if (body.isEmpty()) return 0 to 0
+        val at = offset.coerceIn(0, body.length - 1)
+        val stops = charArrayOf('。', '！', '？', '.', '!', '?', '\n', '；', ';')
+        var start = at
+        while (start > 0 && body[start - 1] !in stops) start--
+        var end = at
+        while (end < body.length && body[end] !in stops) end++
+        if (end < body.length) end++
+        // Trim a runaway sentence down to something a dialog can show.
+        if (end - start > 400) {
+            start = (at - 200).coerceAtLeast(start)
+            end = (start + 400).coerceAtMost(end)
+        }
+        return start to end
+    }
+
+    private fun highlight(from: Int, to: Int) {
+        val spannable = android.text.SpannableString(body)
+        spannable.setSpan(
+            android.text.style.BackgroundColorSpan(0x33FFC107),
+            from.coerceAtLeast(0),
+            to.coerceAtMost(body.length),
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        binding.readerText.text = spannable
+    }
+
+    private fun showActions(quote: String) {
+        val options = arrayOf(
+            getString(R.string.reader_ask_model),
+            getString(R.string.reader_keep_note),
+            getString(R.string.reader_read_aloud),
+            getString(R.string.reader_send_to_chat),
+            getString(android.R.string.copy),
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(quote.take(120))
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> handToChat(quote)
+                    1 -> keepNote(quote)
+                    2 -> reader?.let { r ->
+                        r.setText(quote)
+                        r.prepare(this) { ok -> if (ok) r.start(0) }
+                    }
+                    3 -> handToChat(quote)
+                    else -> {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("text", quote))
+                        android.widget.Toast.makeText(this, R.string.reader_copied, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setOnDismissListener {
+                if (reader?.isSpeaking != true) binding.readerText.text = body
+            }
+            .show()
+    }
+
+    /** Quote plus whatever the user types, stored against the work. */
+    private fun keepNote(quote: String) {
+        val w = work ?: return
+        val field = EditText(this).apply {
+            hint = getString(R.string.reader_note_hint)
+            setPadding(48, 24, 48, 24)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.reader_keep_note)
+            .setView(field)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.reader_note_save) { _, _ ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    Notes.add(this@ReaderActivity, w, quote, field.text?.toString().orEmpty())
+                }
+            }
+            .show()
+    }
+
+    /** Sends the passage to the chat box, prefilled, with the source named. */
+    private fun handToChat(quote: String) {
+        val w = work ?: return
+        val prompt = getString(R.string.reader_ask_template, w.label(), quote.take(600))
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_PREFILL, prompt)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        startActivity(intent)
+    }
+}

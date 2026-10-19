@@ -157,7 +157,69 @@
 
     <string name="sense_use_ears">用作耳朵</string>
     <string name="sense_use_eyes">用作眼睛</string>
+
+    <string name="tab_library">书架</string>
+    <string name="library_subtitle">公有领域名著与诺贝尔文学奖作品</string>
+    <string name="library_search_hint">书名、作者、年份、合集</string>
+    <string name="library_search">搜索</string>
+    <string name="library_missing">这台手机上还没有书架。用 scripts/build_library.py 生成 library.db，再推到 files/library/library.db。</string>
+    <string name="library_summary">%1$d 部作品 · %2$s</string>
+    <string name="library_nothing">没有匹配。试试作者名或年份。</string>
+    <string name="library_hits">“%2$s” 匹配 %1$d 部作品</string>
+    <string name="library_ask">聊聊这本</string>
+
+    <string name="reader_status">%1$s · %2$d 字</string>
+    <string name="reader_missing">书架上已经没有这部作品了。</string>
+    <string name="reader_keep_note">记笔记</string>
+    <string name="reader_note_hint">关于这段，你想记下什么？</string>
+    <string name="reader_note_save">保存</string>
+    <string name="reader_ask_model">问模型</string>
+    <string name="reader_send_to_chat">发到对话</string>
+    <string name="reader_ask_template">在 %1$s 里读到这一段：「%2$s」\n讲讲这段的意思和它在作品里的作用。</string>
+    <string name="notes_title">笔记</string>
+    <string name="notes_empty">还没有笔记。在书里长按一段文字，选“记笔记”。</string>
+    <string name="notes_delete">删除</string>
+    <string name="notes_delete_confirm">删除这条笔记？</string>
+    <string name="reader_copied">已复制</string>
+
+    <string name="reader_play">朗读</string>
+    <string name="reader_read_aloud">朗读这一段</string>
+    <string name="reader_no_tts">这台手机没有可用的语音合成引擎。</string>
+
+    <string name="reader_window">%3$d 字中的第 %1$d–%2$d 字 · 向下滚动继续</string>
+    <string name="reader_window_end">第 %1$d–%2$d 字 · 全文结束</string>
+
+    <string name="suggest_mute">关闭声音</string>
+    <string name="suggest_timer">十分钟倒计时</string>
+    <string name="suggest_screen">屏幕上是什么</string>
+    <string name="suggest_shelf">打开书架</string>
+
+    <string name="library_continue">继续阅读</string>
+    <string name="library_all">全部作品（%1$d）</string>
+    <string name="library_progress">已读 %1$d%% · %2$s《%3$s》</string>
+
+    <string name="reader_bigger">放大字号</string>
+    <string name="reader_smaller">缩小字号</string>
+
+    <string name="say_muted">已静音，闹钟仍会响。</string>
+    <string name="say_unmuted">声音已恢复。</string>
+    <string name="say_alarm">闹钟已设在 %1$s。</string>
+    <string name="say_timer">倒计时已开始：%1$s。</string>
+    <string name="say_volume">%1$s 音量 %2$d%%。</string>
+    <string name="say_brightness">亮度 %1$d%%。</string>
+    <string name="say_settings">已打开 %1$s 设置。</string>
+    <string name="say_torch_on">手电筒已打开。</string>
+    <string name="say_torch_off">手电筒已关闭。</string>
 </resources>
+
+
+
+
+
+
+
+
+
 
 
 

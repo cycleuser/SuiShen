@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.cycleuser.suishen.util.Insets.apply(binding.root)
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             if (navigating) {
@@ -71,6 +72,12 @@ class MainActivity : AppCompatActivity() {
             (fragments[R.id.nav_chat] as? ChatFragment)?.submit(ask)
             i.removeExtra(EXTRA_ASK)
         }
+        val prefill = i.getStringExtra(EXTRA_PREFILL)
+        if (!prefill.isNullOrBlank()) {
+            show(R.id.nav_chat)
+            (fragments[R.id.nav_chat] as? ChatFragment)?.prefill(prefill)
+            i.removeExtra(EXTRA_PREFILL)
+        }
         // Share a picture from any app and let the phone read it.
         if (i.action == Intent.ACTION_SEND) {
             AppLog.i("share", "SEND intent, stream=${i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)}")
@@ -85,10 +92,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Switch tabs from a fragment without duplicating the nav wiring. */
+    fun openTab(itemId: Int) {
+        show(itemId)
+    }
+
+    /**
+     * Puts a question about a work into the chat box, without sending it.
+     *
+     * The shelf knows the book; the user decides what to ask about it.
+     */
+    fun askFromLibrary(label: String) {
+        show(R.id.nav_chat)
+        (fragments[R.id.nav_chat] as? ChatFragment)?.prefill("讲讲 $label 的主要内容")
+    }
+
     /** The fragment instance for a tab, created on first use and kept. */
     private fun ensure(itemId: Int): Fragment = fragments.getOrPut(itemId) {
         when (itemId) {
             R.id.nav_models -> ModelsFragment()
+            R.id.nav_library -> LibraryFragment()
             R.id.nav_caps -> CapsFragment()
             R.id.nav_settings -> SettingsFragment()
             else -> ChatFragment()
@@ -116,6 +139,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ASK = "ask"
+        const val EXTRA_PREFILL = "prefill"
         const val EXTRA_SELFTEST = "selftest"
     }
 }

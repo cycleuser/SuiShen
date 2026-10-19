@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_reader_play"
+        android:icon="@drawable/ic_play"
+        android:title="@string/reader_play"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_reader_bigger"
+        android:title="@string/reader_bigger"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_reader_smaller"
+        android:title="@string/reader_smaller"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_reader_notes"
+        android:title="@string/notes_title"
+        app:showAsAction="never" />
+</menu>

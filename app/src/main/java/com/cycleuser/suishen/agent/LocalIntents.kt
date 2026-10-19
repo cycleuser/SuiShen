@@ -22,7 +22,10 @@ object LocalIntents {
     data class Action(
         val tool: String,
         val args: Map<String, Any?>,
-        val reply: String,
+        /** String resource for the one-line confirmation, resolved by the caller. */
+        val replyRes: Int,
+        val replyText: String = "",
+        val replyNumber: Int = 0,
     )
 
     private val CN_DIGITS = mapOf(
@@ -86,7 +89,8 @@ object LocalIntents {
         return Action(
             "set_alarm",
             mapOf("hour" to hour, "minute" to minute),
-            "闹钟已设在 ${"%02d:%02d".format(hour, minute)}。",
+            com.cycleuser.suishen.R.string.say_alarm,
+            replyText = "%02d:%02d".format(hour, minute),
         )
     }
 
@@ -118,7 +122,7 @@ object LocalIntents {
             total % 60 == 0 -> "${total / 60} 分钟"
             else -> "$total 秒"
         }
-        return Action("set_timer", mapOf("seconds" to total), "倒计时已开始：$human。")
+        return Action("set_timer", mapOf("seconds" to total), com.cycleuser.suishen.R.string.say_timer, replyText = human)
     }
 
     // ---- volume / brightness ---------------------------------------------
@@ -149,14 +153,16 @@ object LocalIntents {
         return Action(
             "set_volume",
             mapOf("level" to level, "stream" to stream),
-            "${stream} 音量已设为 $level%。",
+            com.cycleuser.suishen.R.string.say_volume,
+            replyText = stream,
+            replyNumber = level,
         )
     }
 
     private fun brightness(raw: String, t: String): Action? {
         if (!Regex("亮度|brightness").containsMatchIn(t)) return null
         val level = percentIn(t)?.coerceAtLeast(5) ?: return null
-        return Action("set_brightness", mapOf("level" to level), "亮度已设为 $level%。")
+        return Action("set_brightness", mapOf("level" to level), com.cycleuser.suishen.R.string.say_brightness, replyNumber = level)
     }
 
     // ---- settings pages ---------------------------------------------------
@@ -181,6 +187,6 @@ object LocalIntents {
         if (!Regex("设置|settings").containsMatchIn(t)) return null
         if (!Regex("打开|进入|跳转|open|go").containsMatchIn(t)) return null
         val panel = PANELS.firstOrNull { (needle, _) -> t.contains(needle) }?.second ?: return null
-        return Action("open_settings_panel", mapOf("panel" to panel), "已打开 ${panel} 设置。")
+        return Action("open_settings_panel", mapOf("panel" to panel), com.cycleuser.suishen.R.string.say_settings, replyText = panel)
     }
 }

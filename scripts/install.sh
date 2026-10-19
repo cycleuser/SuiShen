@@ -10,14 +10,24 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 source scripts/enable_services.sh
 
-apk="${1:-}"
+# Default to the release APK, because that is what build.sh produces. The old
+# default was the debug APK, and the two together meant `build && install` could
+# quietly install yesterday's debug build while the release one sat unused - which
+# is exactly how a "fixed" bug stays visible on the phone.
+variant="${1:-release}"
+apk=""
+if [[ -f "${variant}" ]]; then
+  apk="${variant}"
+  variant="explicit"
+elif [[ "${variant}" == "debug" || "${variant}" == "release" ]]; then
+  apk="$(find "app/build/outputs/apk/${variant}" -name '*.apk' -newer app/build.gradle.kts -print 2>/dev/null | sort | tail -1)"
+  [[ -n "${apk}" ]] || apk="$(find "app/build/outputs/apk/${variant}" -name '*.apk' -print 2>/dev/null | sort | tail -1)"
+fi
 if [[ -z "${apk}" ]]; then
-  # A release APK is unsigned until you wire up your own key (see README), so the
-  # default install target is the debug build.
-  apk="$(find app/build/outputs/apk/debug -name '*.apk' -print 2>/dev/null | sort | tail -1)"
-  if [[ -z "${apk}" ]]; then
-    apk="$(find app/build/outputs/apk -name '*.apk' -print | sort | tail -1)"
-  fi
+  apk="$(find app/build/outputs/apk -name '*.apk' -print 2>/dev/null | sort | tail -1)"
+fi
+if [[ -n "${apk}" && "${variant}" != "explicit" ]]; then
+  echo "==> ${variant} APK: $(basename "$(dirname "$(dirname "${apk}")")")/$(basename "${apk}"), $(date -r "${apk}" '+%H:%M:%S')"
 fi
 if [[ ! -f "${apk}" ]]; then
   echo "no APK found, run scripts/build.sh first" >&2

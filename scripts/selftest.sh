@@ -43,6 +43,18 @@ for ((waited = 0; waited < timeout; waited += 5)); do
     fi
     if [[ -s /tmp/"${report}" ]] && grep -q "^RESULT:" /tmp/"${report}"; then
       cat /tmp/"${report}"
+      # A report is not a verdict: count the stages and let the exit code be the
+      # thing a Makefile or a commit hook can act on.
+      pass=$(grep -c '^\[PASS\]' /tmp/"${report}" || true)
+      fail=$(grep -c '^\[FAIL\]' /tmp/"${report}" || true)
+      warn=$(grep -c '^\[WARN\]' /tmp/"${report}" || true)
+      skip=$(grep -c '^\[SKIP\]' /tmp/"${report}" || true)
+      printf '\n==> %s passed, %s failed, %s warnings, %s skipped\n' \
+        "${pass:-0}" "${fail:-0}" "${warn:-0}" "${skip:-0}"
+      if [[ "${fail:-0}" -gt 0 ]]; then
+        echo "==> FAILED" >&2
+        exit 1
+      fi
       exit 0
     fi
   done

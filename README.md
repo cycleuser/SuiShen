@@ -260,6 +260,85 @@ with the same arguments is nudged once and then handed the tool's own result
 instead of being allowed to loop, and the shared-alarm test showed the alarm
 stream has to be left audible when silencing.
 
+## The shelf: reading, listening, notes
+
+Two Kiwix archives - public-domain classics and Nobel laureates - become one
+SQLite file that the phone reads and the model can search:
+
+```bash
+python3 scripts/build_library.py out/library.db \
+    "公有领域世界文学名著集.zim" "诺贝尔文学奖作品集.zim"
+adb push out/library.db /data/local/tmp/library.db
+adb shell "run-as com.cycleuser.suishen mkdir -p files/library"
+adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/library/library.db"
+```
+
+1010 works, 380 MB, no FTS index: a trigram index over that text doubled the file
+and this way "find the work, then read it" answers in about a millisecond anyway.
+Inside one work, `library_find` scans a few megabytes to quote the exact line.
+
+| What | Where |
+| --- | --- |
+| Browse and search | **Shelf** tab: title, author, year or collection |
+| Read | tap a work: full text, remembers your place, restores it |
+| Select | long-press a sentence: ask the model, keep a note, read it aloud, copy |
+| Listen | the play button reads from what is on screen, sentence group by sentence group, with the current passage highlighted and scrolled into view |
+| Notes | toolbar menu, newest first, tap to return to the book, long-press to delete |
+| Ask | the agent's tools `library_search`, `library_read`, `library_find` |
+
+Measured: a cold start of a work is instant, the shelf summary takes 380 MB of
+database opened read-only, and the model answered "说说《战争与和平》开头" by
+calling `library_search` and `library_read` on its own.
+
+Two hardware notes that shaped this:
+
+* **Long-press selection is ours.** The platform's selection toolbar crashes on this
+  Android build (`Editor.startDragAndDrop`: "drag shadow dimensions must be
+  positive"), so a long-press picks the whole sentence and shows a small menu.
+* **Edge-to-edge is real.** Apps targeting API 35 draw under the status bar, and
+  the reader's play button was unreachable until the window insets were applied -
+  taps in that strip belong to the status bar, not the app.
+
+### Talking to it
+
+Hold the microphone to talk: the recording is transcribed on the phone, sent as a
+turn, and the answer is spoken out loud. Tap still dictates into the box, so a
+sentence you want to edit first does not have to be sent.
+
+Be clear about the shape of it: this is turn-based, not a phone call. The ears
+(Gemma 4 E2B) need about 15 seconds for a sentence, so a hands-free loop that
+listens while it talks is not something this hardware can do. Speaking the answer
+and waiting for you to press again is honest; pretending to be a live conversation
+would not be.
+
+A note on the text itself, because the sources are not clean: the Kiwix pages carry
+a "☰ 目录" menu strip, Project Gutenberg's legal wrapper, Wikisource maintenance
+notes ("此文档未完成"), and hard line breaks at seventy-odd columns. The extractor
+strips the wrapper and the chrome, normalises the spacing around Chinese
+punctuation ("主要人物 ：" becomes "主要人物："), and then decides block by block
+whether it is looking at prose or verse: long lines become one paragraph, short
+lines (Stray Birds, the Nobel poems) keep their breaks. A five-million-character
+work is shown 240 000 characters at a time, because laying out all of Shakespeare
+in one TextView reads as a hang.
+
+The page count is honest: 985 works from 1 010 entries - the rest were empty pages,
+index pages, or Wiki scaffolding.
+
+### The interaction details that matter
+
+* **First-run chips.** The empty chat shows four things it can do right now -
+  mute, a ten-minute timer, "what is on my screen?", and the shelf. They are the
+  commands that run locally, so a new user sees the point of the app before the
+  model has finished loading. They disappear once a conversation starts.
+* **Continue reading.** The shelf opens with the last five works and how far into
+  them you are, because a shelf you cannot resume is a file browser.
+* **Reading comfort.** Text size is two menu taps and it is remembered; a thin
+  progress bar shows how far into the work this screen is; the place survives
+  closing the app.
+* **Replies in the app's language.** The local commands answer in a sentence
+  ("Muted. Alarms still ring.") instead of dumping the tool output, and that
+  sentence comes from a string resource, so a Chinese phone gets Chinese.
+
 ## Requirements and setup details
 
 * **Android 9 (API 28) or newer, arm64-v8a.** Only arm64 is built: every modern

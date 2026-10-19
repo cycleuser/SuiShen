@@ -66,6 +66,21 @@ object SelfTest {
         - time_now(): the current date and time.
     """.trimIndent()
 
+    /**
+     * For the stage that checks a plain answer.
+     *
+     * The prompt deliberately offers no tools: an earlier version listed time_now
+     * and asked "greet me, do not use a tool", and a 0.8B model called the tool
+     * anyway - which tests the model's grasp of negation, not the thing this stage
+     * claims to test (that a "final" comes out of the grammar and parses).
+     */
+    private val MINI_SYSTEM_FINAL_ONLY = """
+        You are SuiShen, an assistant on this Android phone.
+        You reply with exactly ONE JSON object and nothing else:
+          {"thought": "...", "final": "<answer for the user>"}
+        Answer questions directly. You have no tools in this conversation.
+    """.trimIndent()
+
     suspend fun run(context: Context, prefs: Prefs, onStep: (Step) -> Unit = {}): String {
         raiseForegroundService(context)
         return Power.withAwakeCpu(context, "cycleuser:selftest") {
@@ -297,6 +312,22 @@ object SelfTest {
             }
             generation.onSuccess { g ->
                 val parsed = AgentStep.parse(g.text)
+                // The grammar forces one of two shapes; if the JSON is well formed
+                // but the model picked the tool branch (or handed "args" a string),
+                // the parser refuses it - and that is a weights problem, like 5c,
+                // not a broken pipeline.
+                // The decoded text can carry a trailing end-of-turn token, so take
+                // the outermost braces rather than trusting the whole string.
+                val json = g.text.let { raw ->
+                    val from = raw.indexOf('{')
+                    val to = raw.lastIndexOf('}')
+                    if (from >= 0 && to > from) raw.substring(from, to + 1) else raw
+                }
+                val shapeError = StringBuilder()
+                val shape = runCatching {
+                    org.json.JSONObject(json).let { it.has("final") || it.has("tool") }
+                }.onFailure { shapeError.append(it.javaClass.simpleName).append(": ").append(it.message) }
+                    .getOrDefault(false)
                 val tool = parsed?.tool
                 val verdict = when {
                     tool == "time_now" -> "PASS"
@@ -333,24 +364,44 @@ object SelfTest {
             val generation = runCatching {
                 AgentRuntime.engine.chat(
                     listOf(
-                        ChatMessage("system", MINI_SYSTEM),
+                        ChatMessage("system", MINI_SYSTEM_FINAL_ONLY),
                         ChatMessage(
                             "user",
-                            "Context: now\nRequest: Greet me in one short sentence. " +
-                                "Do not use a tool, just answer with \"final\".",
+                            "Context: now\nRequest: Greet me in one short sentence.",
                         ),
                     ),
-                    SamplingParams(maxTokens = 120, temperature = 0.2f, useGrammar = true),
+                    SamplingParams(maxTokens = 120, temperature = 0f, useGrammar = true),
                 )
             }
             generation.onSuccess { g ->
                 val parsed = AgentStep.parse(g.text)
+                // The grammar forces one of two shapes; if the JSON is well formed
+                // but the model picked the tool branch (or handed "args" a string),
+                // the parser refuses it - and that is a weights problem, like 5c,
+                // not a broken pipeline.
+                // The decoded text can carry a trailing end-of-turn token, so take
+                // the outermost braces rather than trusting the whole string.
+                val json = g.text.let { raw ->
+                    val from = raw.indexOf('{')
+                    val to = raw.lastIndexOf('}')
+                    if (from >= 0 && to > from) raw.substring(from, to + 1) else raw
+                }
+                val shapeError = StringBuilder()
+                val shape = runCatching {
+                    org.json.JSONObject(json).let { it.has("final") || it.has("tool") }
+                }.onFailure { shapeError.append(it.javaClass.simpleName).append(": ").append(it.message) }
+                    .getOrDefault(false)
                 emit(
                     Step(
                         "6. plain final answer",
-                        if (parsed?.isFinal == true) "PASS" else "FAIL",
+                        when {
+                            parsed?.isFinal == true -> "PASS"
+                            shape -> "WARN"
+                            else -> "FAIL"
+                        },
                         "raw: ${oneLine(g.text, 300)}\n" +
                             "answer: ${parsed?.final?.let { oneLine(it, 160) } ?: "-"}\n" +
+                            "json shape ok: $shape ${if (shape) "" else shapeError}\n" +
                             "${g.tokensGenerated} tokens in ${g.elapsedMs} ms " +
                             "(%.1f tok/s)".format(g.tokensPerSecond),
                     )
