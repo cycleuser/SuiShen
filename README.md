@@ -71,6 +71,23 @@ report like this one, taken from the device above:
 RESULT: no failures, 1 warning(s), 0 skipped.
 ```
 
+`scripts/model_survey.sh` (the *Control* tab's **Survey every model on this phone**,
+or `make models`) asks a different question. The self-test measures the model you
+happened to select; the survey loads **every** GGUF in `files/models`, one at a time
+so the phone never holds two of them, and for each one reports load time, usable and
+trained context, decode speed with and without the grammar, and an answer in English
+and in Chinese. The two sense models are tested in their own slot - a real
+transcription for the ears, a real caption for the eyes - because a multimodal
+weight that loads is not the same as one that can hear.
+```text
+[PASS] Qwen3.5-0.8B-Q4_K_M.gguf
+       533 MB, loaded in 1206 ms
+       ctx 4096/262144  vocab 248320  params 0.8B  template=true
+       decode 24.6 tok/s (prefill 108 tok in 4021 ms)
+       en: OK
+       zh: 我是通义千问，一个聪明、善良的AI助手。
+```
+
 ### Then give it four permissions
 
 The app is useless without the first one, and everything else works without it:
@@ -262,20 +279,19 @@ stream has to be left audible when silencing.
 
 ## The shelf: reading, listening, notes
 
-Two Kiwix archives - public-domain classics and Nobel laureates - become one
-SQLite file that the phone reads and the model can search:
+One SQLite file is the whole shelf: the phone reads it, the model searches it, and
+you never search a ZIM by hand. Six collections are in it today - public-domain
+classics, Nobel laureates, sketch-comedy scripts, and three exam sets (CET-4/6,
+postgraduate English, postgraduate politics) - 1563 works, 386 MB:
 
 ```bash
-python3 scripts/build_library.py out/library.db \
-    "公有领域世界文学名著集.zim" "诺贝尔文学奖作品集.zim"
-adb push out/library.db /data/local/tmp/library.db
-adb shell "run-as com.cycleuser.suishen mkdir -p files/library"
-adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/library/library.db"
+make library            # $ZIM_DIR/*.zim -> library.db -> the phone
 ```
 
-1010 works, 380 MB, no FTS index: a trigram index over that text doubled the file
-and this way "find the work, then read it" answers in about a millisecond anyway.
-Inside one work, `library_find` scans a few megabytes to quote the exact line.
+which is `scripts/build_library.py` over the archives in `$ZIM_DIR` (default
+`~/Documents/重点文献`) followed by a push. No FTS index on purpose: a trigram index
+doubled the file and "find the work, then read it" answers in about a millisecond
+anyway. Inside one work, `library_find` scans a few megabytes to quote the line.
 
 | What | Where |
 | --- | --- |
@@ -299,6 +315,29 @@ Two hardware notes that shaped this:
   the reader's play button was unreachable until the window insets were applied -
   taps in that strip belong to the status bar, not the app.
 
+### How the exam papers got in
+
+`scripts/build_exams_zim.py` turns public GitHub collections of past papers into
+the same ZIM shape the shelf already reads:
+
+```bash
+python3 scripts/build_exams_zim.py --fetch \
+    --out "$HOME/Documents/重点文献"        # clone sources, build, pack
+python3 scripts/build_exams_zim.py --check ~/Documents/重点文献/考研英语真题.zim
+make library                                # ZIM -> library.db -> phone
+```
+
+Three rules decide which copy of a paper is used, in this order: a **text-layer
+PDF**, then a **Word copy**, then OCR. Nothing is OCR'd if a text version exists,
+and a scanned answer key is skipped rather than OCR'd - half-recognised Chinese
+instructions are worse than a missing file. OCR (English only, `tesseract`,
+220 dpi, cached in `build/exams-ocr`) covered 26 of the 250 CET papers, and those
+works say so on the first line rather than pretending to be a clean extraction.
+
+Entry paths carry the structure - `2019_CET4/2019年6月大学英语四级真题（第1套）.html` -
+so the extractor gets year and level for free, and the shelf can show
+"CET4 《2019年6月大学英语四级真题（第1套）》" without guessing.
+
 ### Talking to it
 
 Hold the microphone to talk: the recording is transcribed on the phone, sent as a
@@ -321,8 +360,9 @@ lines (Stray Birds, the Nobel poems) keep their breaks. A five-million-character
 work is shown 240 000 characters at a time, because laying out all of Shakespeare
 in one TextView reads as a hang.
 
-The page count is honest: 985 works from 1 010 entries - the rest were empty pages,
-index pages, or Wiki scaffolding.
+The page count is honest: the two literature archives carry 1 010 entries and 985
+works survive the cleaning; the rest were empty pages, index pages, or Wiki
+scaffolding.
 
 ### The interaction details that matter
 
@@ -332,9 +372,19 @@ index pages, or Wiki scaffolding.
   model has finished loading. They disappear once a conversation starts.
 * **Continue reading.** The shelf opens with the last five works and how far into
   them you are, because a shelf you cannot resume is a file browser.
+* **Chips, and search while typing.** The shelf opens with a row of collection
+  chips (each with its count) instead of one long undifferentiated list, and the
+  search box answers 260 ms after the last keystroke: with 1563 works, pressing a
+  button per character is not search.
 * **Reading comfort.** Text size is two menu taps and it is remembered; a thin
   progress bar shows how far into the work this screen is; the place survives
-  closing the app.
+  closing the app. **Paper colour** is a menu choice with three settings - the app
+  theme, warm paper, and a dark one - because exam cramming happens with the
+  lights off.
+* **Getting text out of the chat.** Long-press on a bubble's padding or its role
+  label copies the whole row, quotes it back into the input, or shares it;
+  long-press on the text itself keeps Android's own selection handles, so a single
+  sentence is still selectable.
 * **Replies in the app's language.** The local commands answer in a sentence
   ("Muted. Alarms still ring.") instead of dumping the tool output, and that
   sentence comes from a string resource, so a Chinese phone gets Chinese.

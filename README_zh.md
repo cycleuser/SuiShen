@@ -63,6 +63,20 @@ scripts/install.sh          # 安装,并恢复"重装会被清掉"的那些授�
 RESULT: no failures, 1 warning(s), 0 skipped.
 ```
 
+`scripts/model_survey.sh`(控制页里的**体检本机所有模型**,或者 `make models`)问的是另一个
+问题。自检测的是你当前选中的那个模型;体检会把 `files/models` 里的每一个 GGUF 挨个加载一遍
+(一次只装一个,手机同时不会扛两个),每个都报出加载耗时、可用与训练上下文、带语法和不带语法的
+解码速度,以及中英文各一句回答。两个感知模型走自己的通道 —— 耳朵是真的听一段录音,眼睛是真的
+看图说话 —— 因为多模态权重"能加载"和"能听清"不是一回事。
+```text
+[PASS] Qwen3.5-0.8B-Q4_K_M.gguf
+       533 MB, loaded in 1206 ms
+       ctx 4096/262144  vocab 248320  params 0.8B  template=true
+       decode 24.6 tok/s (prefill 108 tok in 4021 ms)
+       en: OK
+       zh: 我是通义千问，一个聪明、善良的AI助手。
+```
+
 ### 然后给它四个权限
 
 第一个不给,应用基本没用;其余不给也能用:
@@ -221,18 +235,16 @@ SuiShen 声明了 `android.intent.action.ASSIST`,可以在**设置 → 应用 �
 
 ## 书架：读、听、记
 
-两个 Kiwix 归档(公有领域名著、诺贝尔文学奖)会被抽成一个 SQLite 文件,手机只读它,
-模型也能检索它:
+整个书架就是一个 SQLite 文件:手机只读它,模型检索它,你不用自己去翻 ZIM。
+现在里面有六个合集 —— 公有领域名著、诺贝尔文学奖、相声文本,再加三套真题
+(大学英语四六级、考研英语、考研政治) —— 1563 部作品、386 MB:
 
 ```bash
-python3 scripts/build_library.py out/library.db \
-    "公有领域世界文学名著集.zim" "诺贝尔文学奖作品集.zim"
-adb push out/library.db /data/local/tmp/library.db
-adb shell "run-as com.cycleuser.suishen mkdir -p files/library"
-adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/library/library.db"
+make library            # $ZIM_DIR/*.zim -> library.db -> 手机
 ```
 
-1010 部作品、380 MB。**故意不做全文索引**:trigram 索引把库撑到 1.1 GB,而"先找到作品、
+也就是把 `$ZIM_DIR`(默认 `~/Documents/重点文献`)里的归档交给 `scripts/build_library.py`,
+再推到现场那台手机。**故意不做全文索引**:trigram 索引把库撑到翻倍,而"先找到作品、
 再读它"本来就只要 1 毫秒级别;真正要引原句时,`library_find` 扫一部作品(几 MB)就够。
 
 | 做什么 | 在哪 |
@@ -255,6 +267,25 @@ adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/libr
 * **边到边是真的**。targetSdk 35 的应用会画到状态栏底下,阅读器的播放键一开始点不动 ——
   那一条区域的触摸归状态栏,不归应用;补上 window insets 才正常。
 
+### 真题是怎么进来的
+
+`scripts/build_exams_zim.py` 把 GitHub 上公开的真题合集变成书架本来就认识的 ZIM:
+
+```bash
+python3 scripts/build_exams_zim.py --fetch \
+    --out "$HOME/Documents/重点文献"        # 拉源、构建、打包
+python3 scripts/build_exams_zim.py --check ~/Documents/重点文献/考研英语真题.zim
+make library                                # ZIM -> library.db -> 手机
+```
+
+同一份真题取哪个版本,按三条规则排:先**带文字层的 PDF**,再 **Word**,最后才是 OCR。
+有文字版就绝不 OCR;扫描版的答案册直接跳过而不是硬认 —— 认残的中文说明比少一份文件更糟。
+四级六级的 250 份里有 26 份靠 OCR(英文 `tesseract`,220 dpi,结果缓存在 `build/exams-ocr`),
+这些作品在第一行就写明是扫描件整理,不会假装自己是干净提取。
+
+条目路径带着结构 —— `2019_CET4/2019年6月大学英语四级真题（第1套）.html` —— 抽取器因此
+白拿年份与级别,书架可以直接写出"CET4 《2019年6月大学英语四级真题（第1套）》",不用猜。
+
 ### 跟它说话
 
 **长按麦克风**说话:录音在本机转写、直接作为一轮发送,回答会被念出来。轻点麦克风仍然只是
@@ -269,7 +300,7 @@ adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/libr
 诗歌:长行合成一个段落,短行(飞鸟集、诺奖诗作)保留分行。五百万字的作品一次只显示 24 万字,
 否则把整部莎士比亚交给一个 TextView,表现就是卡死。
 
-收录数字是诚实的:1010 个条目里留下 985 部 —— 其余是空页、索引页或维基脚手架。
+收录数字是诚实的:两个文学归档的 1010 个条目里留下 985 部 —— 其余是空页、索引页或维基脚手架。
 
 ### 真正影响体验的几个细节
 
@@ -277,8 +308,13 @@ adb shell "run-as com.cycleuser.suishen cp /data/local/tmp/library.db files/libr
   书架。它们都是本地执行的命令,所以新用户在模型还没加载完时就能看到这个应用的价值;一旦开始
   对话,它们自动收起。
 * **继续阅读**。书架顶部是最近打开的五部作品和读到哪里,因为不能续读的书架只是个文件浏览器。
+* **合集标签与即时搜索**。书架顶部是一排带数量的合集标签,而不是一条长长的流水账;搜索框
+  在最后一次敲键后 260 毫秒就出结果 —— 1563 部作品,每打一个字按一次"搜索"按钮不叫搜索。
 * **阅读舒适度**。字号两下菜单就能改,并且记住;底部一条细进度条显示当前窗口在整部作品里的
-  位置;关掉应用再回来还是原处。
+  位置;关掉应用再回来还是原处。**阅读底色**菜单里有三种:跟随应用、羊皮纸、夜间 —— 刷题的
+  人多半是关着灯的。
+* **把文字弄出去**。长按气泡的空白处或那行小标签,可以整条复制、引用到输入框、或者分享出去;
+  长按文字本身仍然是安卓自带的选择手柄,所以只想取一句话时照样能选。
 * **回复跟着界面语言**。本地指令回答一句话("已静音,闹钟仍会响。"),而不是把工具输出原样
   甩出来;这句话来自字符串资源,所以英文界面就是英文。
 
