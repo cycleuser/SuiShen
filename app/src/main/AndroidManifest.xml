@@ -30,13 +30,13 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:name=".CycleUserApp"
+        android:name=".SuiShenApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CycleUser"
+        android:theme="@style/Theme.SuiShen"
         tools:targetApi="35">
 
         <activity
@@ -62,7 +62,7 @@
 
         <!-- The hands: reads the screen and performs gestures. -->
         <service
-            android:name=".control.CycleUserAccessibilityService"
+            android:name=".control.SuiShenAccessibilityService"
             android:exported="true"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -76,7 +76,7 @@
 
         <!-- The ears: lets the agent read and dismiss notifications. -->
         <service
-            android:name=".control.CycleUserNotificationListener"
+            android:name=".control.SuiShenNotificationListener"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

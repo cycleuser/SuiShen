@@ -1,4 +1,4 @@
-# CycleUser
+# SuiShen 随身
 
 一款把大模型**完全跑在手机本地**的安卓助手:模型可以打开应用、读取屏幕、点击、输入、
 调音量、发短信、记住你说过的话。没有服务器、没有 API Key、没有账号,数据不出手机。
@@ -28,7 +28,7 @@
 ## 为什么做这个
 
 市面上的"手机端大模型"基本两类:云 API 的壳,或者只能出字、什么也干不了的
-llama.cpp 移植。CycleUser 是第二类,再加上真正有用的那部分:用语法约束的 JSON
+llama.cpp 移植。SuiShen 是第二类,再加上真正有用的那部分:用语法约束的 JSON
 工具协议、37 个手机能力,以及"只是跑个模型"的教程都会跳过的那些安卓系统
 plumbing(无障碍服务、前台服务、通知监听)。
 
@@ -40,7 +40,7 @@ plumbing(无障碍服务、前台服务、通知监听)。
 Mac 或 Linux,以及约 3 GB 空闲磁盘。
 
 ```bash
-git clone <本仓库> && cd CycleUser
+git clone <本仓库> && cd SuiShen
 scripts/setup_llama.sh      # 按锁定的版本号拉取 llama.cpp
 scripts/fetch_model.sh      # 下载内置 GGUF 到 assets/
 scripts/build.sh            # 构建 APK
@@ -67,7 +67,7 @@ RESULT: no failures, 1 warning(s), 0 skipped.
 
 第一个不给,应用基本没用;其余不给也能用:
 
-1. **无障碍**:设置 → 无障碍 → 已下载的应用 → CycleUser。屏幕读取、点击、输入
+1. **无障碍**:设置 → 无障碍 → 已下载的应用 → SuiShen（随身）。屏幕读取、点击、输入
    全靠它。安卓不允许应用自己开这个权限,测试时直接用 `scripts/install.sh`,它替你开好。
 2. **通知使用权**:只有要用 `notifications_list` 时才需要。
 3. **无限制电池**:避免长时间生成被中途冻结。

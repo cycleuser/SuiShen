@@ -188,13 +188,13 @@ that small models handle reliably, and this works with every model tried so far.
 
 ## Control layer
 
-**`CycleUserAccessibilityService`** is what makes phone control possible at all:
+**`SuiShenAccessibilityService`** is what makes phone control possible at all:
 it reads the node tree, injects taps, swipes and text, takes screenshots, and
 tells `DeviceController` about every window change. Each change bumps a *screen
 generation* counter, so a tap indexed against a screen that has since changed is
 rejected instead of hitting something random.
 
-**`CycleUserNotificationListener`** keeps recent notifications in memory. That is
+**`SuiShenNotificationListener`** keeps recent notifications in memory. That is
 all it can honestly do — Android hands a listener what is posted while it is
 connected, and there is no historical database behind it.
 

@@ -14,9 +14,9 @@ set -euo pipefail
 adb="${ANDROID_HOME}/platform-tools/adb"
 [[ -x "${adb}" ]] || adb="adb"
 
-pkg="com.cycleuser.assistant"
-svc="${pkg}/${pkg}.control.CycleUserAccessibilityService"
-listener="${pkg}/${pkg}.control.CycleUserNotificationListener"
+pkg="com.cycleuser.suishen"
+svc="${pkg}/${pkg}.control.SuiShenAccessibilityService"
+listener="${pkg}/${pkg}.control.SuiShenNotificationListener"
 
 enable_accessibility() {
   for attempt in 1 2 3; do
@@ -36,7 +36,7 @@ enable_accessibility() {
 
 wait_for_binding() {
   for _ in $(seq 1 12); do
-    if "${adb}" shell dumpsys accessibility | grep -q "Bound services:{Service\[label=CycleUser"; then
+    if "${adb}" shell dumpsys accessibility | grep -q "Bound services:{Service\[label=SuiShen"; then
       echo "    accessibility service bound"
       return 0
     fi

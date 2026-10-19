@@ -9,4 +9,4 @@
     android:canRequestTouchExplorationMode="false"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="100"
-    android:settingsActivity="com.cycleuser.assistant.ui.MainActivity" />
+    android:settingsActivity="com.cycleuser.suishen.ui.MainActivity" />

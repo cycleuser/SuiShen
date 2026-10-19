@@ -50,5 +50,5 @@ for ((waited = 0; waited < timeout; waited += 5)); do
 done
 
 echo "no finished report after ${timeout}s; log tail:" >&2
-"${adb}" logcat -d -s CycleUser:I CycleUser:E CycleUserNative:I CycleUserNative:E 2>/dev/null | tail -40
+"${adb}" logcat -d -s SuiShen:I SuiShen:E SuiShenNative:I SuiShenNative:E 2>/dev/null | tail -40
 exit 1

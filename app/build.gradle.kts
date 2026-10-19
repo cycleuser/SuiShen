@@ -14,7 +14,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cycleuser.assistant"
+    namespace = "com.cycleuser.suishen"
     compileSdk = 35
 
     // Pinned to the NDK that is actually installed; bump both together.
@@ -22,7 +22,7 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "com.cycleuser.assistant"
+        applicationId = "com.cycleuser.suishen"
         minSdk = 28
         targetSdk = 35
         versionCode = 1

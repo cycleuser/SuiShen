@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CycleUser</string>
+    <string name="app_name">SuiShen</string>
     <string name="app_tagline">On-device agent that drives your phone</string>
 
-    <string name="accessibility_service_label">CycleUser phone control</string>
-    <string name="accessibility_service_description">Lets the on-device CycleUser model read the screen and tap, scroll, type and navigate on your behalf. Nothing leaves the device: the model runs locally and the accessibility tree is only fed to it in memory.</string>
+    <string name="accessibility_service_label">SuiShen phone control</string>
+    <string name="accessibility_service_description">Lets the on-device SuiShen model read the screen and tap, scroll, type and navigate on your behalf. Nothing leaves the device: the model runs locally and the accessibility tree is only fed to it in memory.</string>
 
     <string name="tab_chat">Chat</string>
     <string name="tab_models">Models</string>
@@ -12,7 +12,7 @@
     <string name="tab_settings">Settings</string>
 
     <!-- Chat -->
-    <string name="chat_input_hint">Tell CycleUser what to do…</string>
+    <string name="chat_input_hint">Tell SuiShen what to do…</string>
     <string name="chat_send">Send</string>
     <string name="chat_stop">Stop</string>
     <string name="chat_clear">New chat</string>
@@ -21,7 +21,7 @@
     <string name="chat_tokens_per_second">%1$.1f tok/s</string>
     <string name="chat_step">Step %1$d</string>
     <string name="chat_role_you">You</string>
-    <string name="chat_role_agent">CycleUser</string>
+    <string name="chat_role_agent">SuiShen</string>
     <string name="chat_role_tool">tool</string>
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_mic">Voice input</string>
@@ -81,11 +81,11 @@
 
     <!-- Service -->
     <string name="service_channel_name">Agent session</string>
-    <string name="service_title">CycleUser is running</string>
+    <string name="service_title">SuiShen is running</string>
     <string name="service_text">On-device model active</string>
     <string name="service_stop">Stop</string>
 
-    <string name="bubble_hint">Ask CycleUser</string>
+    <string name="bubble_hint">Ask SuiShen</string>
 
     <!-- Extra labels used by the layouts -->
     <string name="caps_test_tools">Test the tools (no model needed)</string>
@@ -99,10 +99,10 @@
     <string name="settings_keep_service">Keep the model loaded in the background</string>
     <string name="settings_verbose">Verbose logging</string>
     <string name="settings_save">Save</string>
-    <string name="settings_about_body">CycleUser %1$s \u2022 GPL-3.0\nEverything runs on this device. No server, no cloud, no telemetry.</string>
+    <string name="settings_about_body">SuiShen %1$s \u2022 GPL-3.0\nEverything runs on this device. No server, no cloud, no telemetry.</string>
     <string name="caps_grant_all">Grant missing permissions</string>
     <string name="models_active_marker">active</string>
-    <string name="chat_confirm_title">May CycleUser do this?</string>
+    <string name="chat_confirm_title">May SuiShen do this?</string>
     <string name="chat_confirm_allow">Allow</string>
     <string name="chat_confirm_deny">Deny</string>
     <string name="chat_need_model">Pick a model in the Models tab first.</string>

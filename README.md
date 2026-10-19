@@ -1,4 +1,4 @@
-# CycleUser
+# SuiShen 随身
 
 An Android assistant that runs a large language model **entirely on the phone** and
 lets it drive the phone: open apps, read the screen, tap, type, change the volume,
@@ -30,7 +30,7 @@ self-test           no failures, 1 warning
 
 Most "LLM on Android" projects are one of two things: a thin client for a cloud
 API, or an llama.cpp port that can generate text but cannot do anything with it.
-CycleUser is the second kind plus the part that makes it useful: a
+SuiShen is the second kind plus the part that makes it useful: a
 grammar-constrained tool protocol, 37 phone capabilities behind it, and the OS
 plumbing (accessibility service, foreground service, notification listener) that
 a phone assistant needs and that "just run a model" tutorials skip.
@@ -44,7 +44,7 @@ You need a phone with **Android 9 or newer, arm64-v8a** (virtually every phone
 sold since 2019), a Mac or Linux box, and about 3 GB of free disk.
 
 ```bash
-git clone <this repo> && cd CycleUser
+git clone <this repo> && cd SuiShen
 scripts/setup_llama.sh      # vendor llama.cpp at the pinned tag
 scripts/fetch_model.sh      # download the bundled GGUF into assets/
 scripts/build.sh            # build the APK
@@ -76,7 +76,7 @@ RESULT: no failures, 1 warning(s), 0 skipped.
 The app is useless without the first one, and everything else works without it:
 
 1. **Accessibility** &rarr; *Settings &rarr; Accessibility &rarr; Downloaded apps
-   &rarr; CycleUser*. This is what makes `ui_dump`, `tap`, `type_text` and
+   &rarr; SuiShen*. This is what makes `ui_dump`, `tap`, `type_text` and
    `screenshot` possible. Android does not let an app grant this to itself, so
    during testing use `scripts/install.sh`, which does it for you.
 2. **Notification access** &rarr; only if you want `notifications_list`.
@@ -239,7 +239,7 @@ release APK and the debug APK are signed with different keys. Uninstall first.
 **"Model download fails."** Downloads go to `modelscope.cn` first and
 `hf-mirror.com` second, so a blocked network is a blocked network.
 `scripts/fetch_model.sh <owner/repo/file.gguf>` on the desktop, then
-`adb push` the file into `/sdcard/Android/data/com.cycleuser.assistant/files/`
+`adb push` the file into `/sdcard/Android/data/com.cycleuser.suishen/files/`
 and import it from the Models tab.
 
 **"The microphone opens the Google speech box."** No ears model is selected: the

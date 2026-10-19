@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(cycleuser_llm C CXX)
+project(suishen_llm C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,21 +48,21 @@ set(GGML_CPU_ARM_ARCH      "armv8-a" CACHE STRING "" FORCE)
 add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/llama.cpp" EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------------------
-# CycleUser JNI bridge
+# SuiShen JNI bridge
 # ---------------------------------------------------------------------------
-add_library(cycleuser_llm SHARED
-    cycleuser_llm.cpp
+add_library(suishen_llm SHARED
+    suishen_llm.cpp
 )
 
-target_include_directories(cycleuser_llm PRIVATE
+target_include_directories(suishen_llm PRIVATE
     "${LLAMA_SRC}/include"
     "${LLAMA_SRC}/ggml/include"
     "${LLAMA_SRC}/tools/mtmd"
 )
 
-target_compile_options(cycleuser_llm PRIVATE -O3 -fexceptions -frtti)
+target_compile_options(suishen_llm PRIVATE -O3 -fexceptions -frtti)
 
-target_link_libraries(cycleuser_llm
+target_link_libraries(suishen_llm
     llama
     ggml
     mtmd

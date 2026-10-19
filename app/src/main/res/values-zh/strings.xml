@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CycleUser</string>
+    <string name="app_name">随身</string>
     <string name="app_tagline">在手机上自己跑的操控助手</string>
 
-    <string name="accessibility_service_label">CycleUser 手机控制</string>
-    <string name="accessibility_service_description">让本机运行的 CycleUser 模型读取屏幕内容，并代替你点击、滑动、输入和导航。数据不出设备：模型在本地推理，界面信息只在内存中交给它。</string>
+    <string name="accessibility_service_label">SuiShen 手机控制</string>
+    <string name="accessibility_service_description">让本机运行的 SuiShen 模型读取屏幕内容，并代替你点击、滑动、输入和导航。数据不出设备：模型在本地推理，界面信息只在内存中交给它。</string>
 
     <string name="tab_chat">对话</string>
     <string name="tab_models">模型</string>
     <string name="tab_capabilities">控制</string>
     <string name="tab_settings">设置</string>
 
-    <string name="chat_input_hint">告诉 CycleUser 要做什么……</string>
+    <string name="chat_input_hint">告诉 SuiShen 要做什么……</string>
     <string name="chat_send">发送</string>
     <string name="chat_stop">停止</string>
     <string name="chat_clear">新对话</string>
@@ -20,7 +20,7 @@
     <string name="chat_tokens_per_second">%1$.1f 词元/秒</string>
     <string name="chat_step">第 %1$d 步</string>
     <string name="chat_role_you">你</string>
-    <string name="chat_role_agent">CycleUser</string>
+    <string name="chat_role_agent">SuiShen</string>
     <string name="chat_role_tool">工具</string>
     <string name="chat_thinking">思考中……</string>
     <string name="chat_mic">语音输入</string>
@@ -76,11 +76,11 @@
     <string name="settings_saved">已保存</string>
 
     <string name="service_channel_name">助手会话</string>
-    <string name="service_title">CycleUser 正在运行</string>
+    <string name="service_title">SuiShen 正在运行</string>
     <string name="service_text">本机模型已就绪</string>
     <string name="service_stop">停止</string>
 
-    <string name="bubble_hint">问 CycleUser</string>
+    <string name="bubble_hint">问 SuiShen</string>
 
     <string name="caps_test_tools">测试工具（不需要模型）</string>
     <string name="caps_selftest">跑完整自检</string>
@@ -93,10 +93,10 @@
     <string name="settings_keep_service">后台保持模型常驻</string>
     <string name="settings_verbose">详细日志</string>
     <string name="settings_save">保存</string>
-    <string name="settings_about_body">CycleUser %1$s \u2022 GPL-3.0\n一切都在本机运行：没有服务器，没有云，没有埋点。</string>
+    <string name="settings_about_body">SuiShen %1$s \u2022 GPL-3.0\n一切都在本机运行：没有服务器，没有云，没有埋点。</string>
     <string name="caps_grant_all">补齐权限</string>
     <string name="models_active_marker">使用中</string>
-    <string name="chat_confirm_title">可以让 CycleUser 这么做吗？</string>
+    <string name="chat_confirm_title">可以让 SuiShen 这么做吗？</string>
     <string name="chat_confirm_allow">允许</string>
     <string name="chat_confirm_deny">拒绝</string>
     <string name="chat_need_model">请先在「模型」页选一个模型。</string>
