@@ -1,13 +1,14 @@
 # The everyday loop: build, install, verify. Everything sources scripts/env.sh,
 # so JAVA_HOME / ANDROID_HOME / GRADLE_BIN only have to be set once (or in .env.local).
 
-.PHONY: help build debug install smoke selftest library logs devices env clean
+.PHONY: help build debug install smoke selftest models library logs devices env clean
 
 help:
 	@echo "make build      release APK"
 	@echo "make debug      debug APK"
 	@echo "make install    install + accessibility + runtime permissions"
 	@echo "make selftest   run the on-device suite (exit 1 on a failed stage)"
+	@echo "make models     load every model on the phone and report each one"
 	@echo "make smoke      build + install + selftest"   # the commit gate
 	@echo "make library    rebuild the shelf from \$$ZIM_DIR and push it"
 	@echo "make logs [m]   tail the app log, optionally one module"
@@ -26,6 +27,9 @@ install:
 
 selftest:
 	@TIMEOUT=$(or $(TIMEOUT),600) scripts/selftest.sh
+
+models:
+	@TIMEOUT=$(or $(TIMEOUT),900) scripts/model_survey.sh
 
 smoke: build
 	@scripts/install.sh $(APK)

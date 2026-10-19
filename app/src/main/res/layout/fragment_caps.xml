@@ -170,6 +170,14 @@
                 android:text="@string/caps_show_log" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/surveyButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/caps_survey" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/selftestButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

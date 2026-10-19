@@ -66,6 +66,11 @@ class MainActivity : AppCompatActivity() {
             show(R.id.nav_caps)
             i.removeExtra(EXTRA_SELFTEST)
         }
+        if (i.getBooleanExtra(EXTRA_SURVEY, false)) {
+            (ensure(R.id.nav_caps) as? CapsFragment)?.let { it.autoSurvey = true }
+            show(R.id.nav_caps)
+            i.removeExtra(EXTRA_SURVEY)
+        }
         val ask = i.getStringExtra(EXTRA_ASK)
         if (!ask.isNullOrBlank()) {
             show(R.id.nav_chat)
@@ -141,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_ASK = "ask"
         const val EXTRA_PREFILL = "prefill"
         const val EXTRA_SELFTEST = "selftest"
+        const val EXTRA_SURVEY = "survey"
     }
 }
 

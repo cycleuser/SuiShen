@@ -12,6 +12,7 @@ import com.cycleuser.suishen.agent.ToolRegistry
 import com.cycleuser.suishen.control.SuiShenAccessibilityService
 import com.cycleuser.suishen.control.SuiShenNotificationListener
 import com.cycleuser.suishen.control.DeviceController
+import com.cycleuser.suishen.library.Library
 import com.cycleuser.suishen.llm.ChatMessage
 import com.cycleuser.suishen.llm.LlamaNative
 import com.cycleuser.suishen.llm.ModelFacts
@@ -48,9 +49,9 @@ object SelfTest {
     private const val TAG = "selftest"
     const val REPORT_NAME = "selftest-report.txt"
 
-    private const val BENCH_TOKENS = 40
-    private const val BENCH_SYSTEM = "You are a helpful assistant. Answer in plain text."
-    private const val BENCH_PROMPT = "Count from 1 to 30, comma separated. No commentary."
+    const val BENCH_TOKENS = 40
+    const val BENCH_SYSTEM = "You are a helpful assistant. Answer in plain text."
+    const val BENCH_PROMPT = "Count from 1 to 30, comma separated. No commentary."
 
     data class Step(val name: String, val verdict: String, val detail: String)
 
@@ -504,6 +505,9 @@ object SelfTest {
         }
 
         // --------------------------------------------------------------- 10
+        // --------------------------------------------------------------- 11
+        emit(withContext(Dispatchers.IO) { shelfSample(context) })
+
         val verdicts = report.toString().lines().count { it.startsWith("[FAIL") }
         val warns = report.toString().lines().count { it.startsWith("[WARN") }
         val skips = report.toString().lines().count { it.startsWith("[SKIP") }
@@ -536,6 +540,51 @@ object SelfTest {
     }
 
     /**
+     * One work per collection, read the way the agent's library_read tool reads it.
+     *
+     * Two failures matter for a shelf: a collection whose text never made it into
+     * the database, and a work that opens on its own contents list - the model then
+     * cheerfully summarises a list of headings instead of the book.
+     */
+    private fun shelfSample(context: Context): Step {
+        val summary = Library.summary(context)
+            ?: return Step("11. shelf readings", "SKIP", "no library.db on this device")
+        val (total, books) = summary
+        if (books.isEmpty()) return Step("11. shelf readings", "FAIL", "the database holds no works")
+        val lines = StringBuilder()
+        var bad = 0
+        for ((book, count) in books) {
+            val work = Library.shelf(context, book, 1).firstOrNull()
+            if (work == null) {
+                bad++
+                lines.append("BAD  $book: no rows\n")
+                continue
+            }
+            val read = Library.read(context, work.id, chars = 900)?.second.orEmpty()
+            val first = read.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val short = read.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                .take(12).count { it.length < 32 }
+            val complaint = when {
+                read.isBlank() -> "reads back empty"
+                first.length < 8 -> "opens on a stub"
+                short >= 10 -> "opens on a contents list"
+                else -> ""
+            }
+            if (complaint.isNotEmpty()) bad++
+            lines.append(if (complaint.isEmpty()) "ok   " else "BAD  ")
+                .append(book).append(" (").append(count).append("): ")
+                .append(oneLine(first, 64))
+                .append(if (complaint.isEmpty()) "" else " - " + complaint)
+                .append('\n')
+        }
+        return Step(
+            "11. shelf readings",
+            if (bad == 0) "PASS" else "WARN",
+            "$total works in ${'$'}{books.size} collections\n" + lines.toString().trimEnd(),
+        )
+    }
+
+    /**
      * Raw decode throughput, greedy, with and without the JSON grammar.
      *
      * This is the number that decides whether an on-device agent is usable. The
@@ -549,7 +598,7 @@ object SelfTest {
      * the naming. A slot with no model selected is a SKIP, not a failure: the
      * feature is optional.
      */
-    private suspend fun senseStage(
+    internal suspend fun senseStage(
         context: Context,
         prefs: Prefs,
         slot: SenseEngine.Slot,

@@ -16,6 +16,7 @@ import com.cycleuser.suishen.control.SuiShenAccessibilityService
 import com.cycleuser.suishen.control.SuiShenNotificationListener
 import com.cycleuser.suishen.control.DeviceController
 import com.cycleuser.suishen.databinding.FragmentCapsBinding
+import com.cycleuser.suishen.selftest.ModelSurvey
 import com.cycleuser.suishen.selftest.SelfTest
 import com.cycleuser.suishen.util.AppLog
 import com.cycleuser.suishen.util.Prefs
@@ -39,9 +40,42 @@ class CapsFragment : Fragment() {
 
     private lateinit var prefs: Prefs
     private var selfTestRunning = false
+    private var surveyRunning = false
 
-    /** Set by `MainActivity` for `am start --ez selftest true`; runs once the view exists. */
+    /**
+     * Set by `MainActivity` for `am start --ez selftest true`.
+     *
+     * Consumed in the setter, not only in `onViewCreated`: the app is `singleTask`,
+     * so a script that starts it while it is already sitting on this tab never gets
+     * a new view and never gets `onResume` either. The first version of this simply
+     * set the flag, the flag was never read, and `make selftest` timed out waiting
+     * for a report that had never started.
+     */
     var autoSelfTest: Boolean = false
+        set(value) {
+            field = value
+            if (value) runPending()
+        }
+
+    /** Same idea for `--ez survey true`: check every weight on the device. */
+    var autoSurvey: Boolean = false
+        set(value) {
+            field = value
+            if (value) runPending()
+        }
+
+    /** Start whatever the script asked for, if there is a view to report into. */
+    private fun runPending() {
+        if (_binding == null) return // onViewCreated picks it up instead
+        if (autoSelfTest) {
+            autoSelfTest = false
+            binding.root.post { runSelfTest() }
+        }
+        if (autoSurvey) {
+            autoSurvey = false
+            binding.root.post { runSurvey() }
+        }
+    }
 
     private class Row(val view: TextView, val label: Int, val check: () -> Boolean)
 
@@ -88,13 +122,11 @@ class CapsFragment : Fragment() {
 
         binding.testToolsButton.setOnClickListener { runToolTest() }
         binding.selftestButton.setOnClickListener { runSelfTest() }
+        binding.surveyButton.setOnClickListener { runSurvey() }
         binding.logButton.setOnClickListener { showLog() }
         binding.statusHeader.setOnLongClickListener { showLog(); true }
 
-        if (autoSelfTest) {
-            autoSelfTest = false
-            binding.root.post { runSelfTest() }
-        }
+        runPending()
     }
 
     override fun onResume() {
@@ -210,6 +242,38 @@ class CapsFragment : Fragment() {
                 toast(getString(R.string.selftest_saved, SelfTest.REPORT_NAME))
             }
             selfTestRunning = false
+        }
+    }
+
+    /** Loads every GGUF in files/models in turn and reports how each one behaves. */
+    fun runSurvey() {
+        if (surveyRunning) {
+            toast("a model survey is already running")
+            return
+        }
+        surveyRunning = true
+        binding.selftestOutput.isVisible = true
+        binding.selftestOutput.text = getString(R.string.survey_running) + "\n"
+        binding.surveyButton.isEnabled = false
+
+        val context = requireContext().applicationContext
+        val owner = viewLifecycleOwner
+        owner.lifecycleScope.launch {
+            val report = withContext(Dispatchers.Default) {
+                ModelSurvey.run(context, prefs) { row ->
+                    owner.lifecycleScope.launch {
+                        if (isAdded && view != null) {
+                            binding.selftestOutput.append("[${row.verdict}] ${row.name}\n")
+                        }
+                    }
+                }
+            }
+            if (isAdded && view != null) {
+                binding.selftestOutput.text = report
+                binding.surveyButton.isEnabled = true
+                toast(getString(R.string.survey_saved, ModelSurvey.REPORT_NAME))
+            }
+            surveyRunning = false
         }
     }
 
