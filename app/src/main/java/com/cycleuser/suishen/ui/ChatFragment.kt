@@ -412,7 +412,7 @@ class ChatFragment : Fragment() {
             decoder.isMutableRequired = false
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-    }.getOrNull()
+    }.onFailure { AppLog.e("chat", "could not decode $uri", it) }.getOrNull()
 
     private fun scrollToBottom() {
         binding.messages.post {
