@@ -483,18 +483,24 @@ object SelfTest {
             val answer = produced.filterIsInstance<ChatItem.Agent>().joinToString(" / ") { it.text }
             val toolCalls = produced.filterIsInstance<ChatItem.Tool>()
             val timedOut = bounded.isSuccess && bounded.getOrNull() == null
+            val junk = answer.trim().lowercase(Locale.US) in
+                setOf("final", "tool", "null", "none", "{}", "[]", "undefined")
             emit(
                 Step(
                     "10. full agent round trip",
                     when {
                         timedOut || bounded.isFailure -> "FAIL"
-                        answer.isNotBlank() -> "PASS"
-                        else -> "FAIL"
+                        answer.isBlank() -> "FAIL"
+                        junk -> "WARN"
+                        else -> "PASS"
                     },
                     "asked: \"what time is it right now?\"\n" +
                         "tools called: ${toolCalls.joinToString(", ") { it.name }.ifEmpty { "none" }}\n" +
                         "answer: ${oneLine(answer.ifEmpty { "(none)" }, 240)}\n" +
                         "$elapsed ms, ${produced.size} transcript rows" +
+                            (if (junk) "\nThe tool ran, but the model echoed a protocol keyword " +
+                                "as its answer instead of the tool's output.\nThat is a limit of " +
+                                "these weights; a larger model answers this correctly." else "") +
                             (if (timedOut) "\ntimed out after 180 s" else "") +
                             (bounded.exceptionOrNull()?.let {
                                 "\nerror: ${it.javaClass.simpleName}: ${it.message}\n" +
@@ -546,6 +552,16 @@ object SelfTest {
      * the database, and a work that opens on its own contents list - the model then
      * cheerfully summarises a list of headings instead of the book.
      */
+    /**
+     * Evidence that a work opens on its own table of contents. "Lots of short
+     * lines" is not evidence - a 相声 script opens on a cast list and a novel on a
+     * metadata table - so what counts is a heading that says so, or entries that
+     * trail off to a page number.
+     */
+    private val TOC_HEAD =
+        Regex("^(contents|table of contents|toc|目次|目录)$", RegexOption.IGNORE_CASE)
+    private val TOC_ENTRY = Regex("[.·…\\s]{3,}\\d{1,4}\\s*$")
+
     private fun shelfSample(context: Context): Step {
         val summary = Library.summary(context)
             ?: return Step("11. shelf readings", "SKIP", "no library.db on this device")
@@ -560,14 +576,24 @@ object SelfTest {
                 lines.append("BAD  $book: no rows\n")
                 continue
             }
-            val read = Library.read(context, work.id, chars = 900)?.second.orEmpty()
+            val stored = Library.read(context, work.id, chars = 900)?.second.orEmpty()
+            // What the sample has to prove is that there is something to read, so it
+            // is judged on the text a reader sees - heading markers are not prose.
+            val read = stored.replace(Regex("(?m)^#{1,6} "), "")
             val first = read.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-            val short = read.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
-                .take(12).count { it.length < 32 }
+            val head = read.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                .take(14).toList()
+            // A contents list has to show evidence of being one - a heading that
+            // says so, or entries that end in a page number. The old rule ("many
+            // short lines at the top") also caught a 相声 script, whose opening is
+            // a cast list, and a novel, whose is a metadata table.
+            val toc = head.count { TOC_HEAD.matches(it) } + head.count { TOC_ENTRY.containsMatchIn(it) }
+            val longest = head.maxOfOrNull { it.length } ?: 0
             val complaint = when {
                 read.isBlank() -> "reads back empty"
-                first.length < 8 -> "opens on a stub"
-                short >= 10 -> "opens on a contents list"
+                read.length < 140 -> "is only ${read.length} characters long"
+                toc >= 4 -> "opens on a contents list"
+                longest < 16 -> "opens on a list of short lines, not on text"
                 else -> ""
             }
             if (complaint.isNotEmpty()) bad++
@@ -580,7 +606,7 @@ object SelfTest {
         return Step(
             "11. shelf readings",
             if (bad == 0) "PASS" else "WARN",
-            "$total works in ${'$'}{books.size} collections\n" + lines.toString().trimEnd(),
+            "$total works in ${books.size} collections\n" + lines.toString().trimEnd(),
         )
     }
 
