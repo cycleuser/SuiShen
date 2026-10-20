@@ -245,6 +245,10 @@
 
     <string name="reader_play">Read aloud</string>
     <string name="reader_read_aloud">Read this aloud</string>
+    <string name="reader_pill_pause">Pause</string>
+    <string name="reader_tts_stuck">The system voice engine did not answer; try again in a moment.</string>
+    <string name="reader_pill_more">More</string>
+    <string name="common_close">Close</string>
     <string name="reader_no_tts">No text-to-speech engine on this phone.</string>
 
     <string name="reader_window">%1$d–%2$d of %3$d characters · scroll on to continue</string>

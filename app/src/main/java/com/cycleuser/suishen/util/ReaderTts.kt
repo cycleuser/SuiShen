@@ -22,6 +22,7 @@ class ReaderTts(
 
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var pendingPrepare = false
     private var chunks: List<Chunk> = emptyList()
     private var next = 0
     private var speaking = false
@@ -31,47 +32,87 @@ class ReaderTts(
 
     val isSpeaking: Boolean get() = speaking
 
-    fun prepare(engineContext: Context, onReady: (Boolean) -> Unit = {}) {
+    /**
+     * Binds to the system engine, with a watchdog.
+     *
+     * The connection is usually immediate, but a wedged engine leaves the
+     * callback un-fired forever: the user taps a pill that does nothing, with
+     * no way to know. The watchdog answers no after fifteen seconds, shuts the
+     * dead client down, and the next prepare call builds a new one - which is
+     * exactly the second chance a wedged bind sometimes needs.
+     */
+    fun prepare(engineContext: Context, onReady: (ok: Boolean, timedOut: Boolean) -> Unit = { _, _ -> }) {
+        if (tts != null && !ready && !pendingPrepare) {
+            // A client exists but never came up: a wedged bind. Start over.
+            AppLog.w("tts", "rebuilding a bind that never came up")
+            runCatching { tts?.shutdown() }
+            tts = null
+        }
         if (tts != null) {
-            onReady(ready)
+            onReady(ready, false)
             return
         }
-        tts = TextToSpeech(engineContext.applicationContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) {
-                tts?.language = pickLanguage()
-                tts?.setSpeechRate(rate)
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        val index = utteranceId?.toIntOrNull() ?: return
-                        speaking = true
-                        onChunk(index)
-                    }
+        if (pendingPrepare) return // the watchdog is running; it will answer
+        pendingPrepare = true
+        var settled = false
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var client: TextToSpeech? = null
+        client = TextToSpeech(engineContext.applicationContext) { status ->
+            if (!settled) {
+                settled = true
+                pendingPrepare = false
+                main.removeCallbacksAndMessages(null)
+                ready = status == TextToSpeech.SUCCESS
+                if (ready) {
+                    tts?.language = pickLanguage()
+                    tts?.setSpeechRate(rate)
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            val index = utteranceId?.toIntOrNull() ?: return
+                            speaking = true
+                            onChunk(index)
+                        }
 
-                    override fun onDone(utteranceId: String?) {
-                        val index = utteranceId?.toIntOrNull() ?: return
-                        if (index != next - 1) return // a stale callback after stop or jump
-                        if (!speaking) return
-                        next = index + 1
-                        if (next >= chunks.size) {
+                        override fun onDone(utteranceId: String?) {
+                            val index = utteranceId?.toIntOrNull() ?: return
+                            if (index != next - 1) return // a stale callback after stop or jump
+                            if (!speaking) return
+                            next = index + 1
+                            if (next >= chunks.size) {
+                                speaking = false
+                                onFinished()
+                            } else {
+                                queueAhead()
+                            }
+                        }
+
+                        @Deprecated("older engines only call this one")
+                        override fun onError(utteranceId: String?) {
                             speaking = false
                             onFinished()
-                        } else {
-                            queueAhead()
                         }
-                    }
-
-                    @Deprecated("older engines only call this one")
-                    override fun onError(utteranceId: String?) {
-                        speaking = false
-                        onFinished()
-                    }
-                })
+                    })
+                }
+                onReady(ready, false)
             } else {
-                AppLog.w("tts", "no text-to-speech engine")
+                // The engine answered after the watchdog gave up: keep nothing
+                // half-bound around for a later tap to trip over.
+                runCatching { tts?.shutdown() }
+                tts = null
             }
-            onReady(ready)
         }
+        tts = client
+        main.postDelayed({
+            if (!settled) {
+                settled = true
+                pendingPrepare = false
+                AppLog.w("tts", "the engine did not answer the connection in 15 s")
+                runCatching { tts?.shutdown() }
+                tts = null
+                ready = false
+                onReady(false, true)
+            }
+        }, 15_000)
     }
 
     /**
@@ -147,6 +188,7 @@ class ReaderTts(
 
     fun shutdown() {
         speaking = false
+        pendingPrepare = false
         runCatching {
             tts?.stop()
             tts?.shutdown()

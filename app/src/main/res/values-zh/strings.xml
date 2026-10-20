@@ -239,6 +239,10 @@
 
     <string name="reader_play">朗读</string>
     <string name="reader_read_aloud">朗读这一段</string>
+    <string name="reader_pill_pause">暂停</string>
+    <string name="reader_tts_stuck">系统朗读引擎没有应答；稍等片刻再试一次。</string>
+    <string name="reader_pill_more">更多</string>
+    <string name="common_close">关闭</string>
     <string name="reader_no_tts">这台手机没有可用的语音合成引擎。</string>
 
     <string name="reader_window">%3$d 字中的第 %1$d–%2$d 字 · 向下滚动继续</string>

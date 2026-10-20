@@ -188,7 +188,10 @@ picked.
 
 Speech and pictures are handled by local models, not by the system speech service:
 the microphone records PCM with `AudioRecord`, the audio encoder turns it into
-tokens, and the model writes down what it heard. The picture button opens a
+tokens, and the model writes down what it heard **while you are still talking** -
+a listening card shows the seconds, the microphone level and the words heard so
+far, every five seconds of the recording transcribed in place, and the full
+recording once more when it ends. The picture button opens a
 source dialog - take a **photo** with the system camera, record a **short
 video**, or **pick a picture** from the gallery. Capture and recording reuse
 the system camera app, so the app never asks for the camera permission; a
@@ -360,8 +363,8 @@ anyway. Inside one work, `library_find` scans a few megabytes to quote the line.
 | --- | --- |
 | Browse and search | **Shelf** tab: title, author, year or collection |
 | Read | tap a work: full text, remembers your place, restores it |
-| Select | long-press a sentence: ask the model, keep a note, read it aloud, copy |
-| Listen | the play button reads from what is on screen, sentence group by sentence group, with the current passage highlighted and scrolled into view |
+| Select | long-press any sentence at any time: a floating bar comes up over the page - read aloud from it in one tap, keep a note, send it to the chat; ask-the-model and copy sit under "more" |
+| Listen | read from the selection, or the play button reads from what is on screen; the current passage is highlighted and followed with no dropped frames (the spoken sentences repaint row-sized, and the text goes unjustified only while the speaker is on) |
 | Notes | toolbar menu, newest first, tap to return to the book, long-press to delete |
 | Ask | the agent's tools `library_search`, `library_read`, `library_find` |
 

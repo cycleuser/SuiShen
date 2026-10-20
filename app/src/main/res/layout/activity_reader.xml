@@ -13,26 +13,114 @@
         android:background="?attr/colorSurface"
         app:navigationIcon="@drawable/ic_back" />
 
-    <ScrollView
-        android:id="@+id/readerScroll"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/readerText"
+        <ScrollView
+            android:id="@+id/readerScroll"
             android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <TextView
+                android:id="@+id/readerText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:breakStrategy="high_quality"
+                android:hyphenationFrequency="none"
+                android:justificationMode="inter_word"
+                android:lineSpacingMultiplier="1.45"
+                android:paddingHorizontal="22dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="96dp"
+                android:textIsSelectable="false"
+                android:textSize="17sp" />
+        </ScrollView>
+
+        <!-- The selection pill: a long-press puts it up, and everything worth
+             doing with a sentence is one tap from it. It floats over the text
+             the way a media bar does, instead of replacing the screen with a
+             menu the selection was never meant to sit through. -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/selectionPill"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:breakStrategy="high_quality"
-            android:hyphenationFrequency="none"
-            android:justificationMode="inter_word"
-            android:lineSpacingMultiplier="1.45"
-            android:paddingHorizontal="22dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="28dp"
-            android:textIsSelectable="false"
-            android:textSize="17sp" />
-    </ScrollView>
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="18dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="6dp"
+            app:rippleColor="?attr/colorOutlineVariant">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="6dp">
+
+                <ImageButton
+                    android:id="@+id/pillRead"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_circle_tonal"
+                    android:contentDescription="@string/reader_read_aloud"
+                    android:src="@drawable/ic_speaker"
+                    app:tint="?attr/colorOnSecondaryContainer" />
+
+                <ImageButton
+                    android:id="@+id/pillNote"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/reader_keep_note"
+                    android:src="@drawable/ic_note"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <ImageButton
+                    android:id="@+id/pillSend"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/reader_send_to_chat"
+                    android:src="@drawable/ic_note_send"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/pillRate"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:text="1.0×" />
+
+                <ImageButton
+                    android:id="@+id/pillMore"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/reader_pill_more"
+                    android:src="@drawable/ic_more"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <ImageButton
+                    android:id="@+id/pillClose"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/common_close"
+                    android:src="@drawable/ic_close"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

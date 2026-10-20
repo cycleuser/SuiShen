@@ -8,6 +8,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.widget.EditText
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.cycleuser.suishen.R
 import com.cycleuser.suishen.databinding.ActivityReaderBinding
@@ -49,6 +50,9 @@ class ReaderActivity : AppCompatActivity() {
 
     /** Where the last long-press selection started, so read-aloud keeps its place. */
     private var lastSelectionStart = 0
+
+    /** The sentence the pill is currently attached to. */
+    private var selectedQuote = ""
 
     /**
      * A stored work marks its headings with markdown ("## Part I Writing"). That
@@ -138,13 +142,19 @@ class ReaderActivity : AppCompatActivity() {
                     runOnUiThread {
                         binding.readerToolbar.menu.findItem(R.id.action_reader_play)
                             ?.setIcon(R.drawable.ic_play)
+                        binding.pillRead.apply {
+                            setImageResource(R.drawable.ic_speaker)
+                            contentDescription = getString(R.string.reader_read_aloud)
+                        }
                         clearHighlight()
+                        setJustified(true)
                     }
                 },
             ).also { it.setText(body) }
         }
 
         installSelectionActions()
+        installPill()
         binding.readerText.textSize = readingSize()
         binding.readerScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             persistPosition()
@@ -178,6 +188,15 @@ class ReaderActivity : AppCompatActivity() {
         val to = (from + WINDOW).coerceAtMost(body.length)
         windowStart = from
         windowEnd = to
+        // A new window is a new slice: the heading and highlight spans live in it.
+        page = android.text.SpannableString(body.substring(windowStart, windowEnd))
+        highlightSpan = null
+        highlightLocal = null
+        // EDITABLE on purpose: the TextView's copy is then a SpannableStringBuilder,
+        // which the per-sentence highlight can mutate in place. The default NORMAL
+        // buffer copies my SpannableString into an immutable SpannedString and
+        // freezes every later span operation out of the screen.
+        binding.readerText.setText(page, android.widget.TextView.BufferType.EDITABLE)
         renderWindow(highlight)
         binding.readerScroll.scrollTo(0, 0)
         updateProgress()
@@ -192,9 +211,15 @@ class ReaderActivity : AppCompatActivity() {
      * Draws the current window: heading lines in display type, and one passage
      * picked out when the speech or a long-press asked for it. Offsets in and out
      * of here are absolute positions in [body]; only the slice is window-relative.
+     *
+     * The slice is rebuilt only when the window moves. A highlight is mutated in
+     * place on the same Spannable - rebuilding a 240-thousand-character slice for
+     * every spoken sentence measurably janked the frame for 1.7 s each time, and
+     * reading aloud was a slideshow under it. Background spans do not move
+     * positions, so a redraw suffices; no relayout happens.
      */
     private fun renderWindow(highlight: Pair<Int, Int>? = null) {
-        val slice = android.text.SpannableString(body.substring(windowStart, windowEnd))
+        val slice = page
         for (range in headingRanges) {
             val s = (maxOf(range.first, windowStart) - windowStart)
                 .coerceIn(0, slice.length)
@@ -211,11 +236,92 @@ class ReaderActivity : AppCompatActivity() {
             val s = (maxOf(highlight.first, windowStart) - windowStart).coerceIn(0, slice.length)
             val e = (minOf(highlight.second, windowEnd) - windowStart).coerceIn(0, slice.length)
             if (e > s) {
-                slice.setSpan(android.text.style.BackgroundColorSpan(0x33FFC107),
-                    s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                clearHighlightSpan()
+                slice.setSpan(android.text.style.BackgroundColorSpan(0x33FFC107).also {
+                    highlightSpan = it
+                }, s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+        } else {
+            clearHighlightSpan()
         }
-        binding.readerText.text = slice
+    }
+
+    /**
+     * The per-sentence fast path: the spoken chunk moved within the page, so
+     * only the highlight span moves with it.
+     *
+     * The mutations land on the TextView's own buffer - `textIsSelectable`
+     * makes TextView copy the CharSequence into an Editable at set time, so
+     * mutating our [page] mirror reaches nothing the screen can see. The text,
+     * its layout and every other span are untouched, and the repaint covers
+     * just the rows the highlight left and entered.
+     */
+    private fun refreshHighlightInPlace(from: Int, to: Int) {
+        // The live buffer is the TextView's own Editable copy of the page; the
+        // highlight mutations reach the screen only through it, never through
+        // the page mirror.
+        val live = binding.readerText.text as? android.text.Spannable ?: return
+        val layout = binding.readerText.layout ?: return
+        val len = live.length.coerceAtMost(page.length)
+        val oldFirst = highlightLocal?.first?.coerceIn(0, (len - 1).coerceAtLeast(0))
+        val oldLast = highlightLocal?.second?.coerceIn(0, (len - 1).coerceAtLeast(0))
+        clearHighlightSpan()
+        val s = (maxOf(from, windowStart) - windowStart).coerceIn(0, len)
+        val e = (minOf(to, windowEnd) - windowStart).coerceIn(0, len)
+        var newStart = -1
+        var newEnd = -1
+        if (e > s) {
+            val span = android.text.style.BackgroundColorSpan(0x33FFC107)
+            live.setSpan(span, s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            highlightSpan = span
+            highlightLocal = s to e
+            newStart = s
+            newEnd = e
+        }
+        // One dirty rect over the union of the old rows and the new rows.
+        var top = -1
+        var bottom = -1
+        val oldRange: Pair<Int, Int>? =
+            if (oldFirst != null && oldLast != null && oldLast > oldFirst) oldFirst to oldLast else null
+        val newRange: Pair<Int, Int>? =
+            if (newStart >= 0 && newEnd > newStart) newStart to newEnd else null
+        for (range in listOfNotNull(oldRange, newRange)) {
+            val first = layout.getLineForOffset(range.first)
+            val last = layout.getLineForOffset((range.second - 1).coerceIn(0, len - 1))
+            top = if (top < 0) layout.getLineTop(first) else minOf(top, layout.getLineTop(first))
+            bottom = if (bottom < 0) layout.getLineBottom(last)
+            else maxOf(bottom, layout.getLineBottom(last))
+        }
+        if (top >= 0 && bottom > top) {
+            com.cycleuser.suishen.util.AppLog.i(
+                "reader", "quick-highlight rows $top..$bottom",
+            )
+            binding.readerText.invalidate(0, top, binding.readerText.width, bottom)
+        } else {
+            binding.readerText.invalidate()
+        }
+    }
+
+    private var page: android.text.SpannableString = android.text.SpannableString("")
+
+    /** The one highlight span currently in the live text, so the next chunk can drop it. */
+    private var highlightSpan: android.text.style.BackgroundColorSpan? = null
+
+    /** The highlight's window-local offsets, so the repaint can stay row-sized. */
+    private var highlightLocal: Pair<Int, Int>? = null
+
+    private fun clearHighlightSpan(live: android.text.Spannable? = null) {
+        val buffer = live ?: (binding.readerText.text as? android.text.Spannable)
+        if (buffer == null) {
+            // No live buffer (view not built yet): only the mirror forgets.
+            highlightSpan = null
+            highlightLocal = null
+            return
+        }
+        val span = highlightSpan ?: return
+        runCatching { buffer.removeSpan(span) }
+        highlightSpan = null
+        highlightLocal = null
     }
 
     /** Persisted in preferences: a reader should not have to re-pick a size. */
@@ -310,12 +416,17 @@ class ReaderActivity : AppCompatActivity() {
         if (r.isSpeaking) {
             r.pause()
             item?.setIcon(R.drawable.ic_play)
+            setJustified(true)
             return
         }
-        r.prepare(this) { ok ->
-            com.cycleuser.suishen.util.AppLog.i("reader", "tts ready=$ok")
+        setJustified(false)
+        r.prepare(this) { ok, timedOut ->
+            com.cycleuser.suishen.util.AppLog.i("reader", "tts ready=$ok timedOut=$timedOut")
             if (!ok) {
-                android.widget.Toast.makeText(this, R.string.reader_no_tts, android.widget.Toast.LENGTH_SHORT).show()
+                val message =
+                    if (timedOut) R.string.reader_tts_stuck else R.string.reader_no_tts
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+                setJustified(true)
                 return@prepare
             }
             val from = chunkAt(visibleOffset())
@@ -358,7 +469,8 @@ class ReaderActivity : AppCompatActivity() {
     private fun clearHighlight() {
         highlightFrom = 0
         highlightTo = 0
-        renderWindow()
+        clearHighlightSpan()
+        binding.readerText.invalidate()
     }
 
     /** At the bottom of the window, continue with the next slice. */
@@ -426,7 +538,16 @@ class ReaderActivity : AppCompatActivity() {
             if (quote.isBlank()) return@setOnLongClickListener true
             lastSelectionStart = startAt
             highlight(startAt, endAt)
-            showActions(quote)
+            // Selection first, menu never: the pill comes up over the text and
+            // reading aloud is one tap from it.
+            showPill(quote)
+            // A selection during a live reading moves the needle, not the state:
+            // it keeps playing, from the new sentence.
+            val r = reader
+            if (r != null && r.isSpeaking) {
+                r.pause()
+                readFromSelection()
+            }
             true
         }
     }
@@ -455,59 +576,164 @@ class ReaderActivity : AppCompatActivity() {
      * reading aloud work in a book too big to hold in one TextView.
      */
     private fun highlight(from: Int, to: Int) {
+        com.cycleuser.suishen.util.AppLog.i(
+            "reader", "highlight from=$from of ${body.length} window=$windowStart..$windowEnd",
+        )
         highlightFrom = from
         highlightTo = to
         if (from < windowStart || from >= windowEnd) {
             showWindow(from, from to to)
         } else {
-            renderWindow(from to to)
+            refreshHighlightInPlace(from, to)
         }
     }
 
-    private fun showActions(quote: String) {
-        val options = arrayOf(
-            getString(R.string.reader_ask_model),
-            getString(R.string.reader_keep_note),
-            getString(R.string.reader_read_aloud),
-            getString(R.string.reader_send_to_chat),
-            getString(android.R.string.copy),
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle(quote.take(120))
-            .setItems(options) { _, which ->
-                when (which) {
-                    // Ask: the question template goes into the chat box for editing.
-                    0 -> handToChat(quote, send = false)
-                    1 -> keepNote(quote)
-                    // Read aloud from the selection in book order, not from the quote
-                    // alone - speaking an island of text desynchronises the highlight
-                    // from the body and scrolls the window away to the start.
-                    2 -> reader?.let { r ->
-                        r.prepare(this) { ok ->
-                            if (ok) {
-                                r.start(chunkAt(lastSelectionStart))
-                                binding.readerToolbar.menu.findItem(R.id.action_reader_play)
-                                    ?.setIcon(R.drawable.ic_pause)
-                            } else {
-                                android.widget.Toast.makeText(
-                                    this, R.string.reader_no_tts, android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
+    /**
+     * The selection pill.
+     *
+     * A long-press raises a floating bar over the page - the media-player way -
+     * instead of parking the text behind a five-item menu. Read aloud is the
+     * first tap; note, send and rate sit beside it; ask-the-model and copy, the
+     * two calm extras, live under "more". The bar drops itself when the reading
+     * finishes or the user picks a different sentence.
+     */
+    private fun showPill(quote: String) {
+        selectedQuote = quote
+        binding.pillRead.setImageResource(R.drawable.ic_speaker)
+        binding.selectionPill.isVisible = true
+    }
+
+    private fun hidePill() {
+        binding.selectionPill.isVisible = false
+    }
+
+    /** One rate step; taps cycle 0.9 → 1.0 → 1.1 → 1.25 → 1.5 → back. */
+    private val rates = floatArrayOf(0.9f, 1.0f, 1.1f, 1.25f, 1.5f)
+
+    private var rateIndex = 1
+
+    private fun cycleRate(): Float {
+        rateIndex = (rateIndex + 1) % rates.size
+        return rates[rateIndex]
+    }
+
+    private fun rateLabel(value: Float): String {
+        val one = value * 10f
+        return if (one == one.toInt().toFloat()) {
+            String.format(java.util.Locale.US, "%.1f×", value)
+        } else {
+            String.format(java.util.Locale.US, "%.2f×", value)
+        }
+    }
+
+    /**
+     * Justified text costs a full re-judge of every line whenever anything in
+     * the paragraph's spans changes, and per spoken chunk that was a ~1.7 s
+     * frame - reading aloud was a slideshow under its own highlight. While the
+     * speaker is on, the lines are left-aligned; the switch back happens once,
+     * on purpose, when the speech is paused or done.
+     */
+    private fun setJustified(enabled: Boolean) {
+        val mode = if (enabled) android.text.Layout.JUSTIFICATION_MODE_INTER_WORD
+        else android.text.Layout.JUSTIFICATION_MODE_NONE
+        if (binding.readerText.justificationMode == mode) return
+        // Setting the mode re-measures the text once; the spans in [page]
+        // survive, so the highlight keeps its place.
+        binding.readerText.justificationMode = mode
+    }
+
+    /** Reads from the selected sentence in book order.
+     *
+     * Speaking the quote as an island desynchronises the character indexes from
+     * the body and scrolls the window to the start; the selection is only where
+     * the needle is dropped, the book is what is read.
+     */
+    private fun readFromSelection() {
+        reader?.let { r ->
+            if (r.isSpeaking) {
+                r.pause()
+                binding.pillRead.apply {
+                    setImageResource(R.drawable.ic_speaker)
+                    contentDescription = getString(R.string.reader_read_aloud)
+                    isEnabled = true
+                    alpha = 1f
+                }
+                binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+                    ?.setIcon(R.drawable.ic_play)
+                setJustified(true)
+                return
+            }
+            // Binding to the voice engine can take tens of seconds on a cold
+            // engine; a greyed read button says the tap was received. The
+            // unjustified switch happens here too: by the time the voice starts,
+            // the once-only re-layout is long over.
+            setJustified(false)
+            binding.pillRead.apply {
+                isEnabled = false
+                alpha = 0.4f
+            }
+            r.prepare(this) { ok, timedOut ->
+                if (ok) {
+                    r.start(chunkAt(lastSelectionStart))
+                    binding.pillRead.apply {
+                        setImageResource(R.drawable.ic_pause)
+                        contentDescription = getString(R.string.reader_pill_pause)
+                        isEnabled = true
+                        alpha = 1f
                     }
-                    // Send: the passage goes to the chat and is answered as-is.
-                    3 -> handToChat(quote, send = true)
-                    else -> {
-                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("text", quote))
-                        android.widget.Toast.makeText(this, R.string.reader_copied, android.widget.Toast.LENGTH_SHORT).show()
+                    binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+                        ?.setIcon(R.drawable.ic_pause)
+                } else {
+                    val message =
+                        if (timedOut) R.string.reader_tts_stuck else R.string.reader_no_tts
+                    android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+                    binding.pillRead.apply {
+                        setImageResource(R.drawable.ic_speaker)
+                        contentDescription = getString(R.string.reader_read_aloud)
+                        isEnabled = true
+                        alpha = 1f
                     }
                 }
             }
-            .setOnDismissListener {
-                // Back to the slice on screen - this used to set the whole book
-                // (millions of characters) into the one TextView on every dismiss.
-                renderWindow(if (reader?.isSpeaking == true) highlightFrom to highlightTo else null)
+        }
+    }
+
+    private fun installPill() {
+        binding.pillRead.setOnClickListener { readFromSelection() }
+        binding.pillNote.setOnClickListener { keepNote(selectedQuote) }
+        binding.pillSend.setOnClickListener { handToChat(selectedQuote, send = true) }
+        binding.pillRate.setOnClickListener {
+            val value = cycleRate()
+            reader?.setRate(value)
+            binding.pillRate.text = rateLabel(value)
+        }
+        binding.pillMore.setOnClickListener { showPillMore() }
+        binding.pillClose.setOnClickListener { hidePill() }
+    }
+
+    /** Ask the model about the passage, or copy it - the quiet extras. */
+    private fun showPillMore() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(selectedQuote.take(120))
+            .setItems(
+                arrayOf(
+                    getString(R.string.reader_ask_model),
+                    getString(android.R.string.copy),
+                ),
+            ) { dialog, which ->
+                when (which) {
+                    0 -> handToChat(selectedQuote, send = false)
+                    1 -> {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("text", selectedQuote),
+                        )
+                        android.widget.Toast.makeText(
+                            this, R.string.reader_copied, android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                dialog.dismiss()
             }
             .show()
     }
