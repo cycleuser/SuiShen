@@ -29,6 +29,11 @@ object SenseEngine {
     /** Which pair to load. They are different files, so they are different slots. */
     enum class Slot { EARS, EYES }
 
+    /** Thrown when the pair's files are not on the phone; the UI points at Models. */
+    class Missing(val slot: Slot) : IllegalStateException(
+        if (slot == Slot.EARS) "no hearing model installed" else "no seeing model installed"
+    )
+
     /** What the encoder in the loaded mmproj can do. */
     data class Info(
         val audio: Boolean,
@@ -70,10 +75,7 @@ object SenseEngine {
             val model = modelPath?.let { File(it) }
             val mmproj = mmprojPath?.let { File(it) }
             if (model == null || mmproj == null || !model.isFile || !mmproj.isFile) {
-                throw IllegalStateException(
-                    if (slot == Slot.EARS) "no hearing model installed"
-                    else "no seeing model installed"
-                )
+                throw Missing(slot)
             }
             if (handle != 0L && paths == Pair(model.absolutePath, mmproj.absolutePath)) {
                 return@withLock info

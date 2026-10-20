@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.view.LayoutInflater
 import android.view.View
@@ -33,8 +35,10 @@ import com.cycleuser.suishen.util.Prefs
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The conversation.
@@ -68,6 +72,21 @@ class ChatFragment : Fragment() {
     private var recorder: AudioRecorder? = null
     private var senseJob: Job? = null
 
+    /**
+     * Coroutines that outlive the transcript: the sensory read takes most of a
+     * minute, and it must survive a tab flip or a rebuilt view. Cancelled when
+     * the fragment itself is destroyed, alongside [onDestroy].
+     */
+    private val senseScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+    )
+
+    /** A finished picture reading whose view died before the words landed. */
+    private var pendingLookResult: String? = null
+
+    /** [binding] without the crash: for code that runs while the view may be gone. */
+    private fun bindingOrNull(): FragmentChatBinding? = _binding
+
     private val voiceLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -87,6 +106,14 @@ class ChatFragment : Fragment() {
          *  survive a restored instance state, and it threw on the first tap after
          *  a crash. A document picker has no such state and needs no permission. */
         const val REQUEST_IMAGE = 4711
+        const val REQUEST_CAPTURE = 4712
+        const val REQUEST_VIDEO = 4713
+
+        /** Frames pulled from one recording; the small vision model eats one. */
+        const val VIDEO_FRAMES = 5
+
+        /** Cap on the recording the send button asks the camera app for. */
+        const val VIDEO_SECONDS = 15
     }
 
     override fun onCreateView(
@@ -141,7 +168,14 @@ class ChatFragment : Fragment() {
             listen()
             true
         }
-        binding.imageButton.setOnClickListener { pickImage() }
+        binding.imageButton.setOnClickListener { pickVisual() }
+        // Hold to go straight to the camera: the common case when the model
+        // should look at what you have in hand right now.
+        binding.imageButton.setOnLongClickListener {
+            if (!gateEyes()) return@setOnLongClickListener true
+            capturePhoto()
+            true
+        }
         binding.inputText.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 send()
@@ -167,6 +201,7 @@ class ChatFragment : Fragment() {
         consumePendingImage()
         consumePendingAsk()
         consumePendingPrefill()
+        consumePendingLook()
     }
 
     private fun observe() {
@@ -292,8 +327,7 @@ class ChatFragment : Fragment() {
         view?.post { submit(text) }
     }
 
-    /**
-     * The microphone.
+    /** The microphone.
      *
      * With a sensory model installed this records here and transcribes here: the
      * samples go through AudioRecord into the encoder, and nothing leaves the
@@ -310,7 +344,7 @@ class ChatFragment : Fragment() {
             return
         }
         if (!prefs.hasEars) {
-            listenWithSystem()
+            offerSenseModel(SenseEngine.Slot.EARS, fallback = { listenWithSystem() })
             return
         }
         val rec = recorder ?: AudioRecorder().also { recorder = it }
@@ -329,16 +363,25 @@ class ChatFragment : Fragment() {
                     toast(getString(R.string.chat_mic_model_deaf))
                     return@launch
                 }
-                if (!rec.start()) {
-                    toast(getString(R.string.chat_mic_no_mic))
-                    return@launch
+                if (info.audio) {
+                    if (!rec.start()) {
+                        toast(getString(R.string.chat_mic_no_mic))
+                        return@launch
+                    }
+                    binding.micButton.alpha = 1f
+                    binding.micButton.setColorFilter(0xFFE53935.toInt())
+                    toast(getString(R.string.chat_mic_listening))
+                } else {
+                    // The pair loads but its encoder has no ears; that is a model
+                    // mismatch, not a crash, and it deserves an honest sentence.
+                    offerSenseModel(SenseEngine.Slot.EARS, fallback = null)
                 }
-                binding.micButton.alpha = 1f
-                binding.micButton.setColorFilter(0xFFE53935.toInt())
-                toast(getString(R.string.chat_mic_listening))
             } catch (t: Throwable) {
                 AppLog.e("chat", "could not start listening", t)
-                toast(t.message ?: getString(R.string.chat_mic_failed))
+                when (t) {
+                    is SenseEngine.Missing -> offerSenseModel(t.slot, fallback = { listenWithSystem() })
+                    else -> toast(t.message ?: getString(R.string.chat_mic_failed))
+                }
             } finally {
                 binding.micButton.isEnabled = true
                 if (recorder?.isRecording != true) binding.micButton.alpha = 1f
@@ -355,7 +398,9 @@ class ChatFragment : Fragment() {
             toast(getString(R.string.chat_mic_silence))
             return
         }
-        senseJob = viewLifecycleOwner.lifecycleScope.launch {
+        // Same app-lifetime as the picture read: a finished recording's words
+        // must survive the view dying mid-transcription.
+        senseJob = senseScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     SenseEngine.transcribe(requireContext(), prefs, pcm, 16000)
@@ -368,13 +413,233 @@ class ChatFragment : Fragment() {
                     appendToInput(result.text)
                 }
             } catch (t: Throwable) {
-                AppLog.e("chat", "transcription failed", t)
-                toast(t.message ?: getString(R.string.chat_mic_failed))
+                when (t) {
+                    is kotlinx.coroutines.CancellationException -> throw t
+                    else -> {
+                        AppLog.e("chat", "transcription failed", t)
+                        when (t) {
+                            is SenseEngine.Missing -> offerSenseModel(t.slot, fallback = null)
+                            else -> toast(t.message ?: getString(R.string.chat_mic_failed))
+                        }
+                    }
+                }
             } finally {
-                binding.micButton.alpha = 1f
+                if (_binding != null) binding.micButton.alpha = 1f
                 voiceTurn = false
             }
         }
+    }
+
+    /**
+     * A sensory feature without its model asks instead of failing.
+     *
+     * The tap that just died was pointing at a real fix that exists in the app:
+     * the Models tab can fetch the missing encoder in one tap. The dialog takes
+     * you straight there; for hearing, using the system recogniser this once
+     * stays an honest second choice.
+     */
+    private fun offerSenseModel(slot: SenseEngine.Slot, fallback: (() -> Unit)?) {
+        if (!isAdded) return
+        val (title, message) = if (slot == SenseEngine.Slot.EARS) {
+            getString(R.string.chat_sense_ears_title) to getString(R.string.chat_sense_ears_body)
+        } else {
+            getString(R.string.chat_sense_eyes_title) to getString(R.string.chat_sense_eyes_body)
+        }
+        val builder = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(R.string.chat_open_models) { _, _ ->
+                (activity as? MainActivity)?.openTab(R.id.nav_models)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+        if (fallback != null) {
+            builder.setNeutralButton(R.string.chat_sense_fallback) { _, _ -> fallback() }
+        }
+        builder.show()
+    }
+
+    /**
+     * Where the pixels come from.
+     *
+     * All three sources are the system's own components, so this app never needs
+     * the camera permission: the system camera holds it, and one of its Uri grants
+     * is all the app ever holds. The recording is capped at fifteen seconds, and a
+     * video needs a frame picker because a small vision model reads one picture
+     * at a time - it is a reader, not a camcorder analyst.
+     */
+    private fun pickVisual() {
+        if (!gateEyes()) return
+        val options = arrayOf(
+            getString(R.string.chat_capture),
+            getString(R.string.chat_record_video),
+            getString(R.string.chat_pick_picture),
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.chat_get_picture)
+            .setItems(options) { dialog, which ->
+                when (which) {
+                    0 -> capturePhoto()
+                    1 -> captureVideo()
+                    else -> pickImage()
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** Gate before any camera/picker round trip, so failure is one dialog, not two. */
+    private fun gateEyes(): Boolean {
+        if (prefs.hasEyes) return true
+        offerSenseModel(SenseEngine.Slot.EYES, fallback = null)
+        return false
+    }
+
+    private var pendingCaptureFile: File? = null
+
+    private fun capturePhoto() {
+        val target = File(requireContext().cacheDir, "capture-${System.currentTimeMillis()}.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            requireContext(), "${requireContext().packageName}.fileprovider", target,
+        )
+        pendingCaptureFile = target
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        }
+        runCatching { startActivityForResult(intent, REQUEST_CAPTURE) }
+            .onFailure {
+                pendingCaptureFile = null
+                toast(getString(R.string.chat_camera_missing))
+            }
+    }
+
+    private fun captureVideo() {
+        // The duration cap stays; EXTRA_VIDEO_QUALITY is deliberately absent - on
+        // this build the moto camera dies outright when it is set.
+        val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_DURATION_LIMIT, VIDEO_SECONDS)
+        }
+        runCatching { startActivityForResult(intent, REQUEST_VIDEO) }
+            .onFailure { toast(getString(R.string.chat_camera_missing)) }
+    }
+
+    /** One still of the recording, for the "which one should be read" picker. */
+    private data class Frame(val bitmap: Bitmap, val atMs: Int)
+
+    private fun extractFrames(context: Context, uri: Uri): List<Frame> = runCatching {
+        val retriever = MediaMetadataRetriever()
+        retriever.setDataSource(context, uri)
+        val duration = retriever
+            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toIntOrNull() ?: 0
+        val frames = mutableListOf<Frame>()
+        if (duration <= 0) {
+            retriever.getFrameAtTime(0)?.let { frames.add(Frame(it, 0)) }
+        } else {
+            for (i in 0 until VIDEO_FRAMES) {
+                val atMs = ((i + 0.6f) / VIDEO_FRAMES * duration).toInt().coerceAtMost(duration - 1)
+                val bmp = retriever.getFrameAtTime(
+                    atMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST,
+                )
+                if (bmp != null) frames.add(Frame(bmp, atMs / 1000))
+            }
+        }
+        retriever.release()
+        frames
+    }.getOrDefault(emptyList())
+
+    /** The chosen frame goes down the same path as a picked picture. */
+    private fun runLook(bitmap: Bitmap) {
+        val context = requireContext()
+        if (!prefs.hasEyes) {
+            offerSenseModel(SenseEngine.Slot.EYES, fallback = null)
+            return
+        }
+        // The read is an app-lifetime coroutine, not a view-lifetime one: the encode
+        // takes most of a minute on this phone, and it once got cancelled mid-work
+        // (the view died for its own reasons) and then crashed on its way out.
+        // Losing sixty seconds of reading because of a tab flip is worse than the
+        // extra care this costs.
+        senseJob = senseScope.launch {
+            showLookBusy(true)
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    SenseEngine.look(
+                        context,
+                        prefs,
+                        bitmap,
+                        context.getString(R.string.chat_image_instruction),
+                    )
+                }
+                bitmap.recycle()
+                if (result.text.isBlank()) {
+                    toast(context.getString(R.string.chat_image_failed))
+                } else if (_binding != null) {
+                    appendToInput(result.text)
+                } else {
+                    // The view died while reading; hand the words over when it is
+                    // rebuilt instead of dropping them.
+                    pendingLookResult = result.text
+                }
+            } catch (t: Throwable) {
+                when (t) {
+                    is kotlinx.coroutines.CancellationException -> throw t
+                    else -> {
+                        bitmap.recycle()
+                        AppLog.e("chat", "image reading failed", t)
+                        when (t) {
+                            is SenseEngine.Missing ->
+                                if (_binding != null) offerSenseModel(t.slot, fallback = null)
+                            else -> toast(t.message ?: context.getString(R.string.chat_video_read_failed))
+                        }
+                    }
+                }
+            } finally {
+                showLookBusy(false)
+            }
+        }
+    }
+
+    private fun showLookBusy(busy: Boolean) {
+        bindingOrNull()?.let {
+            it.imageButton.isEnabled = !busy
+            it.imageButton.alpha = if (busy) 0.4f else 1f
+            it.streamingCard.isVisible = busy && true
+            if (busy) it.streamingText.text = getString(R.string.chat_image_reading)
+        }
+    }
+
+    /** Thumbnails of the recording; tapping one feeds it to the model. */
+    private fun showFramePicker(frames: List<Frame>) {
+        if (frames.isEmpty()) {
+            toast(getString(R.string.chat_video_no_frames))
+            return
+        }
+        val row = android.widget.LinearLayout(requireContext()).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(16, 8, 16, 8)
+        }
+        for (frame in frames) {
+            val view = android.widget.ImageView(requireContext()).apply {
+                setImageBitmap(frame.bitmap)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setBackgroundResource(attrDrawable(android.R.attr.selectableItemBackground))
+                layoutParams = android.widget.LinearLayout.LayoutParams(160, 160).apply {
+                    setMargins(8, 0, 8, 0)
+                }
+                setOnClickListener {
+                    dialog?.dismiss()
+                    dialog = null
+                    runLook(frame.bitmap)
+                }
+            }
+            row.addView(view)
+        }
+        dialog?.dismiss()
+        dialog = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.chat_frame_title)
+            .setView(android.widget.ScrollView(requireContext()).apply { addView(row) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** The old path, kept so the app is not useless before the model is installed. */
@@ -387,14 +652,6 @@ class ChatFragment : Fragment() {
             .onFailure { toast(getString(R.string.chat_mic_no_system)) }
     }
 
-    /**
-     * Puts the words in the input box instead of sending them.
-     *
-     * Dictation that sends itself is how you end up with the agent acting on a
-     * misheard sentence; leaving the text editable costs one tap and keeps the
-     * user in charge.
-     */
-    /** Text placed in the box by another screen (the shelf), not sent. */
     /**
      * Long-press on a row: copy it, or quote it back into the input.
      *
@@ -468,6 +725,14 @@ class ChatFragment : Fragment() {
     }
 
     /**
+     * Puts the words in the input box instead of sending them.
+     *
+     * Dictation that sends itself is how you end up with the agent acting on a
+     * misheard sentence; leaving the text editable costs one tap and keeps the
+     * user in charge.
+     */
+
+    /**
      * Entry point for a picture shared into the app from another app.
      *
      * A share intent arrives while the fragment is being created, so the view may
@@ -486,45 +751,14 @@ class ChatFragment : Fragment() {
         view?.post { readImage(uri) }
     }
 
-    /** Decodes the picked picture and lets the sensory model read it. */
+    /** Decodes one stored picture (picker, camera capture, or share) for the model. */
     private fun readImage(uri: Uri) {
-        val context = requireContext()
-        if (!prefs.hasEyes) {
-            toast(getString(R.string.chat_image_needs_model))
-            return
-        }
-        senseJob = viewLifecycleOwner.lifecycleScope.launch {
-            binding.imageButton.isEnabled = false
-            binding.imageButton.alpha = 0.4f
-            binding.streamingCard.isVisible = true
-            binding.streamingText.text = getString(R.string.chat_image_reading)
-            try {
-                val bitmap = withContext(Dispatchers.IO) { decode(uri) }
-                if (bitmap == null) {
-                    toast(getString(R.string.chat_image_failed))
-                    return@launch
-                }
-                val result = withContext(Dispatchers.IO) {
-                    SenseEngine.look(
-                        context,
-                        prefs,
-                        bitmap,
-                        getString(R.string.chat_image_instruction),
-                    )
-                }
-                bitmap.recycle()
-                if (result.text.isBlank()) {
-                    toast(getString(R.string.chat_image_failed))
-                } else {
-                    appendToInput(result.text)
-                }
-            } catch (t: Throwable) {
-                AppLog.e("chat", "image reading failed", t)
-                toast(t.message ?: getString(R.string.chat_image_failed))
-            } finally {
-                binding.streamingCard.isVisible = false
-                binding.imageButton.isEnabled = true
-                binding.imageButton.alpha = 1f
+        senseJob = senseScope.launch {
+            val bitmap = withContext(Dispatchers.IO) { decode(uri) }
+            if (bitmap == null) {
+                toast(getString(R.string.chat_image_failed))
+            } else {
+                runLook(bitmap)
             }
         }
     }
@@ -547,8 +781,31 @@ class ChatFragment : Fragment() {
     @Deprecated("startActivityForResult keeps the picker independent of the state restore")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_IMAGE && resultCode == android.app.Activity.RESULT_OK) {
-            data?.data?.let { readImage(it) }
+        val ok = resultCode == android.app.Activity.RESULT_OK
+        when (requestCode) {
+            REQUEST_IMAGE -> if (ok) data?.data?.let { readImage(it) }
+            REQUEST_CAPTURE -> if (ok) {
+                val file = pendingCaptureFile
+                pendingCaptureFile = null
+                if (file != null && file.isFile) {
+                    readImage(androidx.core.content.FileProvider.getUriForFile(
+                        requireContext(), "${requireContext().packageName}.fileprovider", file,
+                    ))
+                } else {
+                    toast(getString(R.string.chat_image_failed))
+                }
+            }
+            REQUEST_VIDEO -> if (ok) {
+                data?.data?.let { uri ->
+                    val context = requireContext()
+                    senseJob = senseScope.launch {
+                        val frames = withContext(Dispatchers.IO) {
+                            extractFrames(context, uri)
+                        }
+                        if (_binding != null) showFramePicker(frames)
+                    }
+                }
+            }
         }
     }
 
@@ -559,6 +816,13 @@ class ChatFragment : Fragment() {
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
     }.onFailure { AppLog.e("chat", "could not decode $uri", it) }.getOrNull()
+
+    /** Theme attr → drawable id, for ripples built by hand (the frame thumbnails). */
+    private fun attrDrawable(attr: Int): Int {
+        val value = android.util.TypedValue()
+        requireContext().theme.resolveAttribute(attr, value, true)
+        return value.resourceId
+    }
 
     private fun scrollToEnd() {
         binding.messages.post {
@@ -585,15 +849,32 @@ class ChatFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
+    private fun consumePendingLook() {
+        val text = pendingLookResult ?: return
+        if (view == null) return
+        pendingLookResult = null
+        view?.post { appendToInput(text) }
+    }
+
     override fun onDestroyView() {
         dialog?.dismiss()
         dialog = null
         job = null
-        senseJob?.cancel()
-        senseJob = null
+        // A recording must stop with the screen it belongs to; a finished read
+        // must not - that is the whole point of senseScope.
+        if (recorder?.isRecording == true) {
+            senseJob?.cancel()
+            senseJob = null
+        }
         recorder?.cancel()
         recorder = null
         _binding = null
         super.onDestroyView()
+    }
+
+    override fun onDestroy() {
+        senseScope.cancel()
+        senseJob = null
+        super.onDestroy()
     }
 }

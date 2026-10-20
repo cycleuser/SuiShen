@@ -41,13 +41,19 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_EYES_MMPROJ, null)
         set(value) = sp.edit().putString(KEY_EYES_MMPROJ, value).apply()
 
-    /** True when some model on this phone can be asked to listen. */
+    /** True when a pair can really be loaded: paths set AND both files on disk.
+     *  Checking paths alone let a deleted or never-finished encoder through the
+     *  gate, and the camera tap died three screens later with a raw exception. */
     val hasEars: Boolean
-        get() = !earsModelPath.isNullOrBlank() && !earsMmprojPath.isNullOrBlank()
+        get() = pairPresent(earsModelPath, earsMmprojPath)
 
     /** True when some model on this phone can be asked to look. */
     val hasEyes: Boolean
-        get() = !eyesModelPath.isNullOrBlank() && !eyesMmprojPath.isNullOrBlank()
+        get() = pairPresent(eyesModelPath, eyesMmprojPath)
+
+    private fun pairPresent(model: String?, mmproj: String?): Boolean =
+        model != null && mmproj != null &&
+            java.io.File(model).isFile && java.io.File(mmproj).isFile
 
     /** Context window handed to llama.cpp. */
     var nCtx: Int
