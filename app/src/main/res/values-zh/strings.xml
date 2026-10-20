@@ -85,6 +85,8 @@
     <string name="caps_status_header">运行状态</string>
 
     <string name="settings_model_header">模型</string>
+    <string name="settings_behaviour_header">行为</string>
+    <string name="settings_service_header">语音与服务</string>
     <string name="settings_ctx">上下文长度（词元）</string>
     <string name="settings_threads">CPU 线程数（0 为自动）</string>
     <string name="settings_batch">批大小</string>

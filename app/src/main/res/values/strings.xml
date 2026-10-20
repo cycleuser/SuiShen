@@ -89,6 +89,8 @@
 
     <!-- Settings -->
     <string name="settings_model_header">Model</string>
+    <string name="settings_behaviour_header">Behaviour</string>
+    <string name="settings_service_header">Voice and service</string>
     <string name="settings_ctx">Context window (tokens)</string>
     <string name="settings_threads">CPU threads (0 = pick automatically)</string>
     <string name="settings_batch">Batch size</string>
