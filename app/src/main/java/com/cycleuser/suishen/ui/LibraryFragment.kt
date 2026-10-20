@@ -109,9 +109,13 @@ class LibraryFragment : Fragment() {
     private fun buildChips(books: List<Pair<String, Int>>) {
         val names = listOf("" to getString(R.string.library_chip_all)) +
             books.map { it.first to "${it.first} ${it.second}" }
-        if (chipsFor == names.map { it.first }) return
-        chipsFor = names.map { it.first }
         val group = binding.libraryChips
+        // The chips live in the view; the memory of having built them lives in the
+        // fragment, and switching tabs throws the view away and keeps the fragment.
+        // So remembered names only count as "already built" when this group really
+        // holds them - otherwise the second visit to the shelf has no chips at all.
+        if (chipsFor == names.map { it.first } && group.childCount == names.size) return
+        chipsFor = names.map { it.first }
         group.removeAllViews()
         chipNames.clear()
         val inflater = LayoutInflater.from(requireContext())
@@ -128,7 +132,11 @@ class LibraryFragment : Fragment() {
             searchJob?.cancel()
             loadRows()
         }
-        group.check(group.getChildAt(0).id)
+        // A rebuilt view has to show the filter that is actually in force, not the
+        // first chip, or the shelf is filtered while the chips claim it is not.
+        val wanted = chipNames.entries.firstOrNull { it.value == (book ?: "") }?.key
+            ?: group.getChildAt(0).id
+        group.check(wanted)
     }
 
     /** The list itself: the search results, or the shelf filtered by collection. */
@@ -168,7 +176,12 @@ class LibraryFragment : Fragment() {
                     }
                 }
             }
-            rows.add(ShelfRow.Header(getString(R.string.library_all, all.size)))
+            rows.add(
+                ShelfRow.Header(
+                    if (book == null) getString(R.string.library_all, all.size)
+                    else getString(R.string.library_collection, book ?: "", all.size)
+                )
+            )
             all.forEach { rows.add(ShelfRow.Work(it)) }
             adapter.submitList(rows)
         }
