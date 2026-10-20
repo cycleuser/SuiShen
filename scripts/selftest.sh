@@ -29,6 +29,11 @@ if ! wait_for_binding 2>/dev/null; then
   enable_accessibility || true
 fi
 
+# Ten minutes of model loading inside a run that is allowed to time out and
+# re-lock halfway through is a run nobody can read.
+echo "==> waking and unlocking the phone"
+"${root}/scripts/unlock.sh" || true
+
 echo "==> starting the self-test"
 "${adb}" logcat -c 2>/dev/null || true
 "${adb}" shell am start -n "${pkg}/.ui.MainActivity" --ez selftest true >/dev/null

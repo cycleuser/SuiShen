@@ -25,6 +25,10 @@ if ! wait_for_binding 2>/dev/null; then
   enable_accessibility || true
 fi
 
+# A fifteen-minute survey that re-locks halfway through is a survey with holes in it.
+echo "==> waking and unlocking the phone"
+"${root}/scripts/unlock.sh" || true
+
 echo "==> surveying the models on ${pkg}"
 "${adb}" logcat -c 2>/dev/null || true
 "${adb}" shell am start -n "${pkg}/.ui.MainActivity" --ez survey true >/dev/null

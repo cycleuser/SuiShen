@@ -41,6 +41,9 @@ echo "==> restoring accessibility + notification listener"
 enable_accessibility
 grant_runtime_permissions
 
+echo "==> waking and unlocking the phone"
+"${root}/scripts/unlock.sh" || true
+
 echo
 echo "Check with:  adb shell dumpsys accessibility | grep -c ${pkg}"
 echo "Screen control needs the screen unlocked; the floating bubble needs"
