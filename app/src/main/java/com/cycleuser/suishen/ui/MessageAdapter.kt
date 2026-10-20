@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -82,13 +83,16 @@ class MessageAdapter(
                     if (item.args.isNotBlank() && item.args != "{}") append(item.args).append('\n')
                     append(item.result)
                 }
-                binding.bubble.visibility =
-                    if (showToolCalls()) android.view.View.VISIBLE else android.view.View.GONE
+                // Hidden tool rows must not leave their padding behind: hiding the
+                // bubble alone keeps the row alive with dead space per call.
+                binding.bubble.isVisible = showToolCalls()
+                binding.root.isVisible = showToolCalls()
             }
 
             is ChatItem.Note -> {
+                // Notes read as quiet centered text, not as a quiet outlined card.
                 binding.root.gravity = Gravity.CENTER_HORIZONTAL
-                binding.bubble.setCardBackgroundColor(res.getColor(R.color.cu_surface, null))
+                binding.bubble.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
                 binding.meta.text = res.getString(R.string.chat_role_note) +
                     if (item.error) " ⚠" else ""
                 binding.meta.setTextColor(res.getColor(R.color.cu_on_surface_variant, null))

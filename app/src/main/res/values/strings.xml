@@ -18,6 +18,11 @@
     <string name="chat_clear">New chat</string>
     <string name="chat_loading_model">Loading model…</string>
     <string name="chat_no_model">No model loaded. Open the Models tab.</string>
+    <string name="chat_busy">SuiShen is still working; stop it first.</string>
+    <string name="chat_jump_latest">Jump to the latest message</string>
+    <string name="chat_empty_title">Choose a model to start</string>
+    <string name="chat_empty_body">No model is installed yet. Everything runs on this phone, nothing leaves it - it just needs one model file first.</string>
+    <string name="chat_open_models">Open Models</string>
     <string name="chat_model_not_loaded">Model selected, not loaded yet</string>
     <string name="chat_tokens_per_second">%1$.1f tok/s</string>
     <string name="chat_step">Step %1$d</string>

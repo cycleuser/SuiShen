@@ -108,6 +108,19 @@ class ChatFragment : Fragment() {
 
         binding.messages.layoutManager = LinearLayoutManager(requireContext())
         binding.messages.adapter = adapter
+        // Read-then-catch-up: while the answer streams, only a reader who is at
+        // the bottom follows it. Anyone scrolled up stays put and gets the
+        // jump-to-latest pill instead of an endless gentle yank.
+        binding.messages.addOnScrollListener(object :
+            androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                updatePinnedState()
+            }
+        })
+        binding.jumpLatest.setOnClickListener { binding.messages.smoothScrollToPosition(adapter.itemCount - 1) }
+        binding.emptyOpenModels.setOnClickListener {
+            (activity as? MainActivity)?.openTab(R.id.nav_models)
+        }
 
         binding.chipMute.setOnClickListener { submit(getString(R.string.suggest_mute)) }
         binding.chipTimer.setOnClickListener { submit(getString(R.string.suggest_timer)) }
@@ -162,11 +175,19 @@ class ChatFragment : Fragment() {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     AgentRuntime.items.collect { list ->
-                        adapter.submitList(list)
+                        adapter.submitList(list) {
+                            // The commit callback runs after the diff settles, so
+                            // itemCount is trustworthy and so is the scroll target.
+                            if (pinnedToBottom) scrollToEnd()
+                        }
                         // The suggestions are a first-run affordance; once there is
                         // a conversation they are just clutter above the input.
-                        binding.suggestions.isVisible = list.isEmpty()
-                        if (list.isNotEmpty()) scrollToBottom()
+                        // Without a model even they cannot do anything, so the
+                        // empty-state card takes over and points at Models.
+                        val noModel = prefs.modelPath == null
+                        binding.suggestions.isVisible = list.isEmpty() && !noModel
+                        binding.emptyState.isVisible = list.isEmpty() && noModel
+                        if (list.isNotEmpty()) updatePinnedState()
                     }
                 }
                 launch {
@@ -218,11 +239,9 @@ class ChatFragment : Fragment() {
         binding.inputLayout.isEnabled = !busy
         binding.stopButton.isVisible = busy
         binding.progress.isVisible = busy || state == AgentState.LOADING_MODEL
-        binding.stopButton.text = when (state) {
-            AgentState.THINKING -> getString(R.string.chat_thinking)
-            AgentState.LOADING_MODEL -> getString(R.string.chat_loading_model)
-            else -> getString(R.string.chat_stop)
-        }
+        // A stop affordance that reads "Thinking…" invites a tap that stops the
+        // answer and reads as a bug; the label always says what pressing does.
+        binding.stopButton.text = getString(R.string.chat_stop)
     }
 
     private fun showConfirm(request: com.cycleuser.suishen.agent.ConfirmRequest?) {
@@ -259,7 +278,7 @@ class ChatFragment : Fragment() {
             return
         }
         if (AgentRuntime.busy) {
-            toast("SuiShen is still working; stop it first.")
+            toast(getString(R.string.chat_busy))
             return
         }
         job = viewLifecycleOwner.lifecycleScope.launch { AgentRuntime.send(text, speak) }
@@ -541,11 +560,24 @@ class ChatFragment : Fragment() {
         }
     }.onFailure { AppLog.e("chat", "could not decode $uri", it) }.getOrNull()
 
-    private fun scrollToBottom() {
+    private fun scrollToEnd() {
         binding.messages.post {
             val count = adapter.itemCount
-            if (count > 0) binding.messages.smoothScrollToPosition(count - 1)
+            if (count > 0) {
+                binding.messages.smoothScrollToPosition(count - 1)
+                binding.jumpLatest.isVisible = false
+            }
         }
+    }
+
+    /** True while the transcript is scrolled to (or within sight of) the last row. */
+    private var pinnedToBottom = true
+
+    private fun updatePinnedState() {
+        if (_binding == null) return
+        pinnedToBottom = !binding.messages.canScrollVertically(1)
+        val showJump = !pinnedToBottom && adapter.itemCount > 0
+        binding.jumpLatest.isVisible = showJump
     }
 
     private fun toast(message: String) {

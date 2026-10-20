@@ -17,6 +17,11 @@
     <string name="chat_clear">新对话</string>
     <string name="chat_loading_model">正在加载模型……</string>
     <string name="chat_no_model">尚未加载模型，请到「模型」页选择。</string>
+    <string name="chat_busy">SuiShen 还在忙，先停止再试。</string>
+    <string name="chat_jump_latest">跳到最新消息</string>
+    <string name="chat_empty_title">先选一个模型</string>
+    <string name="chat_empty_body">还没有安装模型。所有计算都在这台手机上完成，数据不离开手机 - 只需要先装一个模型文件。</string>
+    <string name="chat_open_models">去模型页</string>
     <string name="chat_model_not_loaded">已选模型，尚未加载</string>
     <string name="chat_tokens_per_second">%1$.1f 词元/秒</string>
     <string name="chat_step">第 %1$d 步</string>
