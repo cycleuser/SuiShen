@@ -34,7 +34,9 @@
                 android:paddingHorizontal="22dp"
                 android:paddingTop="12dp"
                 android:paddingBottom="96dp"
-                android:textIsSelectable="false"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHighlight="@color/cu_selection"
+                android:textIsSelectable="true"
                 android:textSize="17sp" />
         </ScrollView>
 

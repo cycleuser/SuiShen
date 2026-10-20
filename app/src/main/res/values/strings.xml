@@ -248,6 +248,10 @@
     <string name="reader_pill_pause">Pause</string>
     <string name="reader_tts_stuck">The system voice engine did not answer; try again in a moment.</string>
     <string name="reader_pill_more">More</string>
+    <string name="settings_night_mode">Theme</string>
+    <string name="settings_night_system">Follow the system</string>
+    <string name="settings_night_light">Light</string>
+    <string name="settings_night_dark">Dark</string>
     <string name="common_close">Close</string>
     <string name="reader_no_tts">No text-to-speech engine on this phone.</string>
 

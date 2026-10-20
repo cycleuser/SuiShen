@@ -242,6 +242,10 @@
     <string name="reader_pill_pause">暂停</string>
     <string name="reader_tts_stuck">系统朗读引擎没有应答；稍等片刻再试一次。</string>
     <string name="reader_pill_more">更多</string>
+    <string name="settings_night_mode">主题</string>
+    <string name="settings_night_system">跟随系统</string>
+    <string name="settings_night_light">亮色</string>
+    <string name="settings_night_dark">暗色</string>
     <string name="common_close">关闭</string>
     <string name="reader_no_tts">这台手机没有可用的语音合成引擎。</string>
 

@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="reader_themes">
-        <item>日间（跟随应用）</item>
+        <item>跟随系统</item>
         <item>羊皮纸</item>
+        <item>纯白（高对比）</item>
         <item>夜间</item>
+        <item>纯黑（OLED）</item>
+    </string-array>
+    <string-array name="app_night_modes">
+        <item>@string/settings_night_system</item>
+        <item>@string/settings_night_light</item>
+        <item>@string/settings_night_dark</item>
     </string-array>
 </resources>

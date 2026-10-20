@@ -23,9 +23,21 @@ class SuiShenApp : Application() {
         AppLog.setVerbose(prefs.verboseLog)
         MemoryStore.init(this)
         AgentRuntime.init(this, prefs)
+        applyNightMode()
         if (prefs.speakReplies) Speaker.init(this)
         createChannels()
         AppLog.i("app", "SuiShen started, native library: ${com.cycleuser.suishen.llm.LlamaNative.loaded}")
+    }
+
+    /** The app theme: follow the system by default, or set light/dark by hand. */
+    fun applyNightMode() {
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
+            when (prefs.appNightMode) {
+                1 -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+                2 -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            },
+        )
     }
 
     private fun createChannels() {

@@ -31,4 +31,5 @@
     <color name="cu_bubble">#221F6F5C</color>
     <color name="cu_missing">#B3261E</color>
     <color name="cu_on_missing">#FFFFFF</color>
+    <color name="cu_selection">#66F0B429</color>
 </resources>

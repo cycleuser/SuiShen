@@ -60,6 +60,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_CTX, 32768)
         set(value) = sp.edit().putInt(KEY_CTX, value).apply()
 
+    /** The app's own night mode: 0 follow the system, 1 light, 2 dark. */
+    var appNightMode: Int
+        get() = sp.getInt(KEY_APP_NIGHT, 0)
+        set(value) = sp.edit().putInt(KEY_APP_NIGHT, value).apply()
+
     /**
      * Inference threads. 0 means "decide from the cpus this process may use".
      *
@@ -185,6 +190,7 @@ class Prefs(context: Context) {
         private const val KEY_SERVICE = "keep_service"
         private const val KEY_SHOW_TOOLS = "show_tools"
         private const val KEY_VERBOSE = "verbose_log"
+        private const val KEY_APP_NIGHT = "app_night"
 
         /**
          * Kept for the settings screen ("cores - 2, clamped") but no longer the

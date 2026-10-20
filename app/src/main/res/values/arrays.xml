@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="reader_themes">
-        <item>Day (follow the app)</item>
+        <item>Follow the system</item>
         <item>Sepia paper</item>
+        <item>Pure white (high contrast)</item>
         <item>Night</item>
+        <item>Pure black (OLED)</item>
+    </string-array>
+    <string-array name="app_night_modes">
+        <item>@string/settings_night_system</item>
+        <item>@string/settings_night_light</item>
+        <item>@string/settings_night_dark</item>
     </string-array>
 </resources>

@@ -34,6 +34,9 @@ class ReaderActivity : AppCompatActivity() {
         private const val MENU_ASK = 1001
         private const val MENU_NOTE = 1002
         private const val MENU_CHAT = 1003
+        private const val MENU_READ = 1004
+        private const val TAP_MS = 280
+        private const val TAP_SLOP_SQ = 48f * 48f
         private val HEADING_MARK = Regex("^#{1,6}\\s*")
     }
 
@@ -237,7 +240,7 @@ class ReaderActivity : AppCompatActivity() {
             val e = (minOf(highlight.second, windowEnd) - windowStart).coerceIn(0, slice.length)
             if (e > s) {
                 clearHighlightSpan()
-                slice.setSpan(android.text.style.BackgroundColorSpan(0x33FFC107).also {
+                slice.setSpan(android.text.style.BackgroundColorSpan(getColor(R.color.cu_selection)).also {
                     highlightSpan = it
                 }, s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
@@ -271,7 +274,7 @@ class ReaderActivity : AppCompatActivity() {
         var newStart = -1
         var newEnd = -1
         if (e > s) {
-            val span = android.text.style.BackgroundColorSpan(0x33FFC107)
+            val span = android.text.style.BackgroundColorSpan(getColor(R.color.cu_selection))
             live.setSpan(span, s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             highlightSpan = span
             highlightLocal = s to e
@@ -330,19 +333,33 @@ class ReaderActivity : AppCompatActivity() {
             .coerceIn(12f, 28f)
 
     /**
-     * Three papers to read on: the app theme, warm paper, and a dark one for the
-     * lights-out reading that exam prep actually happens in. Persisted, because
-     * re-picking it every time a book opens is not a choice anyone should make.
+     * Five papers, and the one that ships default is the theme itself: the
+     * reader follows whatever the app follows (the system's dark or light),
+     * because that is the only choice that needs no setting at all.
+     *
+     * 0 follow the system, 1 warm paper, 2 high-contrast white,
+     * 3 dark, 4 pure black for OLED screens at night.
+     *
+     * An older install that stored the old numbers keeps its meaning: the old
+     * dark (2) becomes the new dark (3).
      */
     private fun applyPaper() {
-        val theme = getSharedPreferences("cycleuser", MODE_PRIVATE).getInt("reader_theme", 0)
+        var theme = getSharedPreferences("cycleuser", MODE_PRIVATE).getInt("reader_theme", 0)
+        if (theme == 2 && !prefMigrated) {
+            // Old dark paper (2) now lives at 3; migrate once.
+            getSharedPreferences("cycleuser", MODE_PRIVATE).edit().putInt("reader_theme", 3).apply()
+            theme = 3
+            prefMigrated = true
+        }
         val surface = com.google.android.material.color.MaterialColors.getColor(
             binding.readerText, com.google.android.material.R.attr.colorSurface)
         val ink = com.google.android.material.color.MaterialColors.getColor(
             binding.readerText, com.google.android.material.R.attr.colorOnSurface)
         val (bg, fg) = when (theme) {
             1 -> 0xFFF3E8D3.toInt() to 0xFF2B2317.toInt()
-            2 -> 0xFF15171C.toInt() to 0xFFC6CBD3.toInt()
+            2 -> 0xFFFFFFFF.toInt() to 0xFF000000.toInt()
+            3 -> 0xFF15171C.toInt() to 0xFFC6CBD3.toInt()
+            4 -> 0xFF000000.toInt() to 0xFFC9C9C9.toInt()
             else -> surface to ink
         }
         val muted = (fg and 0x00FFFFFF) or (0x99 shl 24)
@@ -357,11 +374,8 @@ class ReaderActivity : AppCompatActivity() {
         // gets dark icons on a light strip and the dark paper invisible ones.
         val controller = androidx.core.view.WindowInsetsControllerCompat(window, binding.root)
         when (theme) {
-            1 -> {
-                controller.isAppearanceLightStatusBars = true
-                controller.isAppearanceLightNavigationBars = true
-            }
-            2 -> {
+            1, 2 -> controller.isAppearanceLightStatusBars = true
+            3, 4 -> {
                 controller.isAppearanceLightStatusBars = false
                 controller.isAppearanceLightNavigationBars = false
             }
@@ -373,6 +387,9 @@ class ReaderActivity : AppCompatActivity() {
             }
         }
     }
+
+    /** The one-time reader-theme migration ran inside this process. */
+    private var prefMigrated = false
 
     private fun pickPaper() {
         val prefs = getSharedPreferences("cycleuser", MODE_PRIVATE)
@@ -432,6 +449,7 @@ class ReaderActivity : AppCompatActivity() {
             val from = chunkAt(visibleOffset())
             r.start(from)
             item?.setIcon(R.drawable.ic_pause)
+            showPill("")
         }
     }
 
@@ -507,49 +525,112 @@ class ReaderActivity : AppCompatActivity() {
      * all. Picking a whole sentence is also the right unit for literature - a word
      * is too small to ask about, a page is too much.
      */
+    /**
+     * Selection, like every other app's.
+     *
+     * The platform selection was once considered poisoned here: a long-press
+     * crashed in `Editor.startDragAndDrop` ("drag shadow dimensions must be
+     * positive") on the Android build this was written on. On this phone it no
+     * longer does, so the reader gets real free selection back, with four of
+     * ours in the floating toolbar alongside the platform's own copy and
+     * share: read it aloud, keep a note, send it to the chat, ask the model.
+     * The old whole-sentence long-press is gone - the selection is the word.
+     */
     private fun installSelectionActions() {
-        var downX = 0f
-        var downY = 0f
-        binding.readerText.setOnTouchListener { _, event ->
+        binding.readerText.customSelectionActionModeCallback =
+            object : ActionMode.Callback2() {
+                override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                    menu.add(Menu.NONE, MENU_READ, Menu.NONE, R.string.reader_read_aloud)
+                    menu.add(Menu.NONE, MENU_NOTE, Menu.NONE, R.string.reader_keep_note)
+                    menu.add(Menu.NONE, MENU_CHAT, Menu.NONE, R.string.reader_send_to_chat)
+                    menu.add(Menu.NONE, MENU_ASK, Menu.NONE, R.string.reader_ask_model)
+                    com.cycleuser.suishen.util.AppLog.i(
+                        "reader", "selection toolbar + ${menu.size()} items",
+                    )
+                    return true
+                }
+
+                override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+                override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                    val span = binding.readerText.text as? Spannable ?: return false
+                    val from = binding.readerText.selectionStart.coerceIn(0, span.length)
+                    val to = binding.readerText.selectionEnd.coerceIn(0, span.length)
+                    if (to <= from) return false
+                    val absolute = windowStart + from
+                    when (item.itemId) {
+                        MENU_READ -> {
+                            lastSelectionStart = absolute
+                            selectedQuote = quoteOf(absolute, windowStart + binding.readerText.selectionEnd)
+                            readFromSelection()
+                        }
+                        MENU_NOTE -> keepNote(quoteOf(absolute, (windowStart + to)))
+                        MENU_CHAT -> handSelectionToChat(from, to, send = true)
+                        MENU_ASK -> handSelectionToChat(from, to, send = false)
+                        else -> return false
+                    }
+                    mode.finish()
+                    return true
+                }
+
+                override fun onDestroyActionMode(mode: ActionMode) = Unit
+            }
+        // A tap is a needle: reading starts (or jumps) from the line under the
+        // finger, which is how "start from somewhere" works without any menu at
+        // all. A tap that begins a selection is still a long-press away.
+        binding.readerText.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     downX = event.x
                     downY = event.y
+                    downTime = event.eventTime
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    // A long press is a down and an up at almost the same place; the
-                    // handler below also fires, and the span is cleared here.
+                    val moved = (event.x - downX) * (event.x - downX) +
+                        (event.y - downY) * (event.y - downY)
+                    val quick = (event.eventTime - downTime) < TAP_MS
+                    if (quick && moved < TAP_SLOP_SQ) {
+                        v.post { tapNeedle(event.x, event.y) }
+                    }
                 }
             }
             false
         }
-        binding.readerText.setOnLongClickListener { v ->
-            val textView = v as android.widget.TextView
-            val layout = textView.layout ?: return@setOnLongClickListener false
-            val line = layout.getLineForVertical(downY.toInt())
-            val offset = layout.getOffsetForHorizontal(line, downX)
-                .coerceIn(0, textView.text.length)
-            // The TextView holds a window, not the book: the touch is an offset
-            // into the slice and everything else counts the whole work.
-            val at = (windowStart + offset).coerceIn(0, body.length)
-            val (startAt, endAt) = sentenceAround(body, at)
-            if (endAt <= startAt) return@setOnLongClickListener false
-            val quote = body.substring(startAt, endAt).trim()
-            if (quote.isBlank()) return@setOnLongClickListener true
-            lastSelectionStart = startAt
-            highlight(startAt, endAt)
-            // Selection first, menu never: the pill comes up over the text and
-            // reading aloud is one tap from it.
-            showPill(quote)
-            // A selection during a live reading moves the needle, not the state:
-            // it keeps playing, from the new sentence.
-            val r = reader
-            if (r != null && r.isSpeaking) {
-                r.pause()
-                readFromSelection()
-            }
-            true
+        binding.readerText.setOnLongClickListener(null)
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+
+    private fun tapNeedle(x: Float, y: Float) {
+        val layout = binding.readerText.layout ?: return
+        val line = layout.getLineForVertical(y.toInt())
+        val at = windowStart + layout.getOffsetForHorizontal(line, x)
+        lastSelectionStart = at.coerceIn(0, body.length)
+        if (reader?.isSpeaking == true) {
+            // A tap while the speaker is on moves the needle: it keeps reading,
+            // from the sentence under the finger.
+            reader?.pause()
         }
+        readFromSelection()
+        com.cycleuser.suishen.util.AppLog.i("reader", "tap needle at=$lastSelectionStart")
+    }
+
+    /** The selection's text in absolute body coordinates (a window-local span). */
+    private fun quoteOf(from: Int, to: Int): String {
+        val start = from.coerceIn(0, body.length)
+        val end = to.coerceIn(0, body.length)
+        return if (end <= start) "" else body.substring(start, end).trim()
+    }
+
+    /** Selection → chat: prefilled question, or the text sent as its own turn. */
+    private fun handSelectionToChat(windowFrom: Int, windowTo: Int, send: Boolean) {
+        val start = (windowStart + windowFrom).coerceIn(0, body.length)
+        val end = (windowStart + windowTo).coerceIn(0, body.length)
+        val text = quoteOf(start, end)
+        if (text.isBlank()) return
+        handToChat(text, send)
     }
 
     /** The sentence that contains [offset], bounded by newlines and end punctuation. */
@@ -598,7 +679,14 @@ class ReaderActivity : AppCompatActivity() {
      * finishes or the user picks a different sentence.
      */
     private fun showPill(quote: String) {
-        selectedQuote = quote
+        if (quote.isNotBlank()) {
+            selectedQuote = quote
+        } else if (selectedQuote.isBlank()) {
+            // A tap-needle has no quote of its own; the "more" actions quote the
+            // sentence around the needle.
+            val (startAt, endAt) = sentenceAround(body, lastSelectionStart)
+            selectedQuote = body.substring(startAt, endAt).trim()
+        }
         binding.pillRead.setImageResource(R.drawable.ic_speaker)
         binding.selectionPill.isVisible = true
     }
@@ -668,6 +756,7 @@ class ReaderActivity : AppCompatActivity() {
             // unjustified switch happens here too: by the time the voice starts,
             // the once-only re-layout is long over.
             setJustified(false)
+            showPill("")
             binding.pillRead.apply {
                 isEnabled = false
                 alpha = 0.4f

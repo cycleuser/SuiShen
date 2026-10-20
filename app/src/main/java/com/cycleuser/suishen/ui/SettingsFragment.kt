@@ -16,6 +16,7 @@ import com.cycleuser.suishen.service.AgentService
 import com.cycleuser.suishen.util.MemoryStore
 import com.cycleuser.suishen.util.Prefs
 import com.cycleuser.suishen.util.Speaker
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /** Generation knobs, safety switches and the extra system prompt. */
 class SettingsFragment : Fragment() {
@@ -86,6 +87,27 @@ class SettingsFragment : Fragment() {
             prefs.verboseLog = checked
         }
 
+        // The app theme: follow the system by default; a manual light or dark is
+        // a three-way pick, applied process-wide at once.
+        renderNightValue()
+        binding.nightRow.setOnClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_night_mode)
+                .setSingleChoiceItems(
+                    R.array.app_night_modes,
+                    prefs.appNightMode,
+                ) { dialog, which ->
+                    prefs.appNightMode = which
+                    (requireActivity().application as com.cycleuser.suishen.SuiShenApp).applyNightMode()
+                    // MainActivity handles uiMode config changes itself, so the
+                    // delegate does not rebuild it - rebuild on purpose, or the
+                    // switch would not show until the next launch.
+                    requireActivity().recreate()
+                    dialog.dismiss()
+                }
+                .show()
+        }
+
         binding.aboutText.text = buildString {
             append(getString(R.string.settings_about_body, BuildConfig.VERSION_NAME)).append("\n\n")
             append("applicationId: ").append(BuildConfig.APPLICATION_ID).append('\n')
@@ -105,6 +127,16 @@ class SettingsFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun renderNightValue() {
+        binding.nightValue.text = getString(
+            when (prefs.appNightMode) {
+                1 -> R.string.settings_night_light
+                2 -> R.string.settings_night_dark
+                else -> R.string.settings_night_system
+            },
+        )
     }
 
     private fun load() {
