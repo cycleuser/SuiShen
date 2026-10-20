@@ -33,6 +33,7 @@ class ReaderActivity : AppCompatActivity() {
         private const val MENU_ASK = 1001
         private const val MENU_NOTE = 1002
         private const val MENU_CHAT = 1003
+        private val HEADING_MARK = Regex("^#{1,6}\\s*")
     }
 
     private lateinit var binding: ActivityReaderBinding
@@ -45,6 +46,34 @@ class ReaderActivity : AppCompatActivity() {
     private var reader: ReaderTts? = null
     private var highlightFrom = 0
     private var highlightTo = 0
+
+    /**
+     * A stored work marks its headings with markdown ("## Part I Writing"). That
+     * is structure, not prose: the marker is stripped before anything measures
+     * offsets - the speech chunks, the reading position and the sentence picker
+     * all count characters in [body] - and the range is kept so the line can be
+     * set in display type.
+     */
+    private val headingRanges = mutableListOf<IntRange>()
+
+    /** Fills [body] with the stored text minus its heading markers. */
+    private fun install(text: String) {
+        val out = StringBuilder(text.length)
+        headingRanges.clear()
+        val lines = text.split("\n")
+        for ((index, line) in lines.withIndex()) {
+            val marker = HEADING_MARK.find(line)
+            if (marker != null) {
+                val start = out.length
+                out.append(line.removeRange(marker.range))
+                if (out.length > start) headingRanges.add(start until out.length)
+            } else {
+                out.append(line)
+            }
+            if (index != lines.lastIndex) out.append('\n')
+        }
+        body = out.toString()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,10 +119,15 @@ class ReaderActivity : AppCompatActivity() {
             }
             val (w, text) = pair
             work = w
-            body = text
+            install(text)
             binding.readerToolbar.title = w.label()
-            binding.readerStatus.text = getString(R.string.reader_status, w.book, text.length)
-            showWindow(0)
+            binding.readerStatus.text = getString(R.string.reader_status, w.book, body.length)
+            savedOffset = withContext(Dispatchers.IO) { Notes.progress(this@ReaderActivity, w.id) }
+                .coerceIn(0, (body.length - 1).coerceAtLeast(0))
+            // Where it was left, not where it starts: the window begins at the saved
+            // offset, so the line that was on screen when the book closed is the
+            // first line when it opens again.
+            showWindow(savedOffset)
             reader = ReaderTts(
                 context = this@ReaderActivity,
                 onChunk = { index -> onChunk(index) },
@@ -104,18 +138,7 @@ class ReaderActivity : AppCompatActivity() {
                         clearHighlight()
                     }
                 },
-            ).also { it.setText(text) }
-
-            savedOffset = withContext(Dispatchers.IO) { Notes.progress(this@ReaderActivity, w.id) }
-            if (savedOffset > 0) {
-                // Put the reader back where it was left, so a book is a place and
-                // not a file you reopen at the first page every time.
-                binding.readerScroll.post {
-                    val layout = binding.readerText.layout ?: return@post
-                    val line = layout.getLineForOffset(savedOffset.coerceIn(0, text.length - 1))
-                    binding.readerScroll.scrollTo(0, layout.getLineTop(line))
-                }
-            }
+            ).also { it.setText(body) }
         }
 
         installSelectionActions()
@@ -147,19 +170,48 @@ class ReaderActivity : AppCompatActivity() {
      * frame, which reads as a hang. A window of 240k characters is about a hundred
      * pages and renders at once; scrolling to the end brings the next window.
      */
-    private fun showWindow(start: Int) {
+    private fun showWindow(start: Int, highlight: Pair<Int, Int>? = null) {
         val from = start.coerceIn(0, (body.length - 1).coerceAtLeast(0))
         val to = (from + WINDOW).coerceAtMost(body.length)
         windowStart = from
         windowEnd = to
-        val slice = body.substring(from, to)
-        binding.readerText.text = slice
+        renderWindow(highlight)
         binding.readerScroll.scrollTo(0, 0)
         binding.readerStatus.text = if (to < body.length) {
             getString(R.string.reader_window, from + 1, to, body.length)
         } else {
             getString(R.string.reader_window_end, from + 1, body.length)
         }
+    }
+
+    /**
+     * Draws the current window: heading lines in display type, and one passage
+     * picked out when the speech or a long-press asked for it. Offsets in and out
+     * of here are absolute positions in [body]; only the slice is window-relative.
+     */
+    private fun renderWindow(highlight: Pair<Int, Int>? = null) {
+        val slice = android.text.SpannableString(body.substring(windowStart, windowEnd))
+        for (range in headingRanges) {
+            val s = (maxOf(range.first, windowStart) - windowStart)
+                .coerceIn(0, slice.length)
+            val e = (minOf(range.last + 1, windowEnd) - windowStart)
+                .coerceIn(0, slice.length)
+            if (e > s) {
+                slice.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                slice.setSpan(android.text.style.RelativeSizeSpan(1.14f),
+                    s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        if (highlight != null) {
+            val s = (maxOf(highlight.first, windowStart) - windowStart).coerceIn(0, slice.length)
+            val e = (minOf(highlight.second, windowEnd) - windowStart).coerceIn(0, slice.length)
+            if (e > s) {
+                slice.setSpan(android.text.style.BackgroundColorSpan(0x33FFC107),
+                    s, e, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        binding.readerText.text = slice
     }
 
     /** Persisted in preferences: a reader should not have to re-pick a size. */
@@ -271,7 +323,11 @@ class ReaderActivity : AppCompatActivity() {
             highlight(chunk.start, chunk.end)
             binding.readerText.post {
                 val layout = binding.readerText.layout ?: return@post
-                val line = layout.getLineForOffset(chunk.start.coerceIn(0, body.length - 1))
+                // The layout only knows the window, so the chunk's absolute offset
+                // has to be brought back into it before asking for a line.
+                val local = (chunk.start - windowStart)
+                    .coerceIn(0, (windowEnd - windowStart - 1).coerceAtLeast(0))
+                val line = layout.getLineForOffset(local)
                 binding.readerScroll.smoothScrollTo(0, layout.getLineTop(line))
             }
         }
@@ -280,7 +336,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun clearHighlight() {
         highlightFrom = 0
         highlightTo = 0
-        binding.readerText.text = body
+        renderWindow()
     }
 
     /** At the bottom of the window, continue with the next slice. */
@@ -300,7 +356,7 @@ class ReaderActivity : AppCompatActivity() {
         val y = binding.readerScroll.scrollY
         val layout = binding.readerText.layout ?: return
         val line = layout.getLineForVertical(y)
-        val offset = layout.getLineStart(line)
+        val offset = (windowStart + layout.getLineStart(line)).coerceAtMost(body.length)
         if (offset != savedOffset) {
             savedOffset = offset
             Notes.saveProgress(this, w.id, offset)
@@ -337,10 +393,14 @@ class ReaderActivity : AppCompatActivity() {
             val textView = v as android.widget.TextView
             val layout = textView.layout ?: return@setOnLongClickListener false
             val line = layout.getLineForVertical(downY.toInt())
-            val offset = layout.getOffsetForHorizontal(line, downX).coerceIn(0, textView.text.length)
-            val (startAt, endAt) = sentenceAround(textView.text.toString(), offset)
+            val offset = layout.getOffsetForHorizontal(line, downX)
+                .coerceIn(0, textView.text.length)
+            // The TextView holds a window, not the book: the touch is an offset
+            // into the slice and everything else counts the whole work.
+            val at = (windowStart + offset).coerceIn(0, body.length)
+            val (startAt, endAt) = sentenceAround(body, at)
             if (endAt <= startAt) return@setOnLongClickListener false
-            val quote = textView.text.subSequence(startAt, endAt).toString().trim()
+            val quote = body.substring(startAt, endAt).trim()
             if (quote.isBlank()) return@setOnLongClickListener true
             highlight(startAt, endAt)
             showActions(quote)
@@ -366,15 +426,19 @@ class ReaderActivity : AppCompatActivity() {
         return start to end
     }
 
+    /**
+     * Highlights one passage, given as offsets into the whole work. If the passage
+     * is not in the window on screen, the window moves to it - which is what makes
+     * reading aloud work in a book too big to hold in one TextView.
+     */
     private fun highlight(from: Int, to: Int) {
-        val spannable = android.text.SpannableString(body)
-        spannable.setSpan(
-            android.text.style.BackgroundColorSpan(0x33FFC107),
-            from.coerceAtLeast(0),
-            to.coerceAtMost(body.length),
-            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-        )
-        binding.readerText.text = spannable
+        highlightFrom = from
+        highlightTo = to
+        if (from < windowStart || from >= windowEnd) {
+            showWindow(from, from to to)
+        } else {
+            renderWindow(from to to)
+        }
     }
 
     private fun showActions(quote: String) {
