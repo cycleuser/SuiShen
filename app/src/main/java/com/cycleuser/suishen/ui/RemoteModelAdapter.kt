@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cycleuser.suishen.R
 import com.cycleuser.suishen.databinding.ItemRemoteModelBinding
 import com.cycleuser.suishen.llm.RemoteModel
 
@@ -26,6 +27,11 @@ class RemoteModelAdapter(
         holder.binding.remoteNote.text = model.note
         holder.binding.remoteSize.text = model.prettySize
         val have = installed().contains(model.fileName)
+        // An installed row keeps its button but shows where it stands, instead of
+        // a muted "Download" that looks merely disabled.
+        holder.binding.downloadButton.text =
+            if (have) holder.binding.downloadButton.resources.getString(R.string.models_installed)
+            else holder.binding.downloadButton.resources.getString(R.string.models_download)
         holder.binding.downloadButton.isEnabled = !have && !busy()
         holder.binding.downloadButton.setOnClickListener { onDownload(model) }
     }

@@ -162,9 +162,17 @@ class ModelsFragment : Fragment() {
                         binding.downloadCard.isVisible = state != null
                         if (state != null) {
                             binding.downloadLabel.text =
-                                "Downloading ${state.fileName}… ${state.percent}%" +
-                                    "  (${humanSize(state.bytesDone)} / ${humanSize(state.bytesTotal)})" +
-                                    if (state.urlIndex > 0) "  [mirror ${state.urlIndex + 1}]" else ""
+                                getString(
+                                    R.string.models_downloading,
+                                    state.fileName,
+                                    state.percent,
+                                    humanSize(state.bytesDone),
+                                    humanSize(state.bytesTotal),
+                                ) + if (state.urlIndex > 0) {
+                                    "  " + getString(R.string.models_mirror, state.urlIndex + 1)
+                                } else {
+                                    ""
+                                }
                             binding.downloadProgress.isIndeterminate = state.bytesTotal <= 0
                             if (state.bytesTotal > 0) binding.downloadProgress.setProgressCompat(
                                 state.percent,
@@ -195,6 +203,17 @@ class ModelsFragment : Fragment() {
             remoteAdapter.notifyDataSetChanged()
             senseAdapter.notifyDataSetChanged()
 
+            // The toolbar answers "what is on this phone" in one line: how many
+            // models, how much of the shelf they take, and how much room is left,
+            // because a screen about multi-gigabyte downloads without a free-space
+            // readout makes every tap a guess.
+            val totalBytes = local.sumOf { it.sizeBytes }
+            val free = runCatching {
+                android.os.StatFs(ModelManager.modelsDir(context).absolutePath).availableBytes
+            }.getOrDefault(0L)
+            binding.modelsToolbar.subtitle =
+                getString(R.string.models_status, local.size, humanSize(totalBytes), humanSize(free))
+
             // First launch: nothing selected and nothing installed, so unpack the
             // model that shipped in the APK rather than leaving the user stuck.
             if (local.isEmpty() && prefs.modelPath == null && ModelManager.hasBundledAsset(context)) {
@@ -215,14 +234,15 @@ class ModelsFragment : Fragment() {
                 if (total > 0) {
                     val percent = ((done * 100) / total).toInt().coerceIn(0, 100)
                     binding.bundledProgress.setProgressCompat(percent, true)
-                    binding.bundledHint.text = "Unpacking… $percent%"
+                    binding.bundledHint.text =
+                        getString(R.string.models_unpacking, percent)
                 }
             }
             binding.bundledProgress.isVisible = false
             binding.bundledHint.isVisible = false
             if (path != null) {
                 prefs.modelPath = path
-                toast("Bundled model ready")
+                toast(getString(R.string.models_bundled_ready))
             }
             refresh()
         }
@@ -233,14 +253,14 @@ class ModelsFragment : Fragment() {
         prefs.modelPath = model.path
         AgentRuntime.unload()
         AgentRuntime.refreshTools()
-        if (!quiet) toast("${model.displayName} will load on the next request")
+        if (!quiet) toast(getString(R.string.models_will_load, model.displayName))
         refresh()
     }
 
     private fun confirmDelete(model: LocalModel) {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(model.displayName)
-            .setMessage("Delete ${model.prettySize} from this device?")
+            .setMessage(getString(R.string.models_delete_confirm, model.displayName, model.prettySize))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.models_delete) { _, _ ->
                 if (ModelManager.delete(model)) {
@@ -248,10 +268,10 @@ class ModelsFragment : Fragment() {
                         prefs.modelPath = null
                         AgentRuntime.unload()
                     }
-                    toast("deleted")
+                    toast(getString(R.string.models_deleted))
                     refresh()
                 } else {
-                    toast("could not delete")
+                    toast(getString(R.string.models_delete_failed))
                 }
             }
             .show()
@@ -265,7 +285,7 @@ class ModelsFragment : Fragment() {
         }
         val urls = ModelManager.resolveDownloadUrls(input)
         if (urls == null) {
-            toast("Could not understand that link. Paste a direct .gguf URL.")
+            toast(getString(R.string.models_bad_url))
             return
         }
         startDownload(urls, ModelManager.fileNameFor(urls.first()), input.take(40))
@@ -274,7 +294,7 @@ class ModelsFragment : Fragment() {
 
     private fun startDownload(urls: List<String>, fileName: String, label: String, onDone: (() -> Unit)? = null) {
         if (DownloadHub.running) {
-            toast("A download is already running.")
+            toast(getString(R.string.models_download_busy))
             return
         }
         AppLog.i("models", "downloading $label -> $fileName from ${urls.first()}")
@@ -358,7 +378,7 @@ class ModelsFragment : Fragment() {
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
             binding.downloadCard.isVisible = true
-            binding.downloadLabel.text = "Copying…"
+            binding.downloadLabel.text = getString(R.string.models_copying)
             binding.downloadProgress.isIndeterminate = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -373,11 +393,11 @@ class ModelsFragment : Fragment() {
             }
             binding.downloadCard.isVisible = false
             result.onSuccess { file ->
-                toast("imported ${file.name} (${humanSize(file.length())})")
+                toast(getString(R.string.models_imported, file.name, humanSize(file.length())))
                 refresh()
             }.onFailure { error ->
                 AppLog.e("models", "import failed", error)
-                toast("import failed: ${error.message}")
+                toast(getString(R.string.models_import_failed, error.message ?: ""))
             }
         }
     }

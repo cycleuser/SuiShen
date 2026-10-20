@@ -32,14 +32,15 @@ class LocalModelAdapter(
             if (model.bundled) append(" • ").append(res.getString(R.string.models_bundled))
             if (isActive) append(" • ").append(res.getString(R.string.models_active))
         }
+        // The active model reads as a status ("In use"), not as a second dead
+        // button. Delete stays live even for it: confirmDelete unloads first.
         holder.binding.primaryButton.text = if (isActive) {
-            res.getString(R.string.models_active)
+            res.getString(R.string.models_in_use)
         } else {
             res.getString(R.string.models_use)
         }
         holder.binding.primaryButton.isEnabled = !isActive
         holder.binding.primaryButton.setOnClickListener { onUse(model) }
-        holder.binding.secondaryButton.isEnabled = !isActive
         holder.binding.secondaryButton.setOnClickListener { onDelete(model) }
     }
 

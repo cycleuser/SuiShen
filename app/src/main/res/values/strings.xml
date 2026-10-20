@@ -40,8 +40,7 @@
     <string name="models_preparing_bundled">Unpacking the bundled model…</string>
     <string name="models_custom_url">Paste a GGUF URL (Hugging Face / ModelScope / any HTTP)</string>
     <string name="models_fetch_url">Download from URL</string>
-    <string name="models_downloading">Downloading %1$s… %2$d%%</string>
-    <string name="models_download_failed">Download failed: %1$s</string>
+        <string name="models_download_failed">Download failed: %1$s</string>
     <string name="models_size">%1$s</string>
 
     <!-- Capabilities / permissions -->
@@ -168,6 +167,21 @@
     <string name="sense_state_missing">needs %1$s</string>
 
     <string name="models_download_busy">A download is already running.</string>
+    <string name="models_status">%1$d installed · %2$s on disk · %3$s free</string>
+    <string name="models_in_use">In use</string>
+    <string name="models_installed">Installed</string>
+    <string name="models_downloading">Downloading %1$s… %2$d%% (%3$s / %4$s)</string>
+    <string name="models_mirror">[mirror %1$d]</string>
+    <string name="models_unpacking">Unpacking… %1$d%%</string>
+    <string name="models_bundled_ready">Bundled model ready</string>
+    <string name="models_will_load">%1$s will load on the next request</string>
+    <string name="models_delete_confirm">Delete %1$s (%2$s) from this device?</string>
+    <string name="models_deleted">Deleted</string>
+    <string name="models_delete_failed">Could not delete</string>
+    <string name="models_bad_url">Paste a direct .gguf link.</string>
+    <string name="models_copying">Copying…</string>
+    <string name="models_imported">Imported %1$s (%2$s)</string>
+    <string name="models_import_failed">Import failed: %1$s</string>
     <string name="sense_ready_hint">Ready. The microphone and the picture button now work on this phone.</string>
     <string name="sense_selected">Using %1$s for hearing and seeing.</string>
 

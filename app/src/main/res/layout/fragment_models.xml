@@ -6,10 +6,10 @@
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/modelsToolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorSurface"
-        app:subtitle="@string/models_local_header"
         app:title="@string/tab_models" />
 
     <ScrollView

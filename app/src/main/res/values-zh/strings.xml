@@ -38,8 +38,7 @@
     <string name="models_preparing_bundled">正在解包内置模型……</string>
     <string name="models_custom_url">粘贴 GGUF 链接（Hugging Face / ModelScope / 任意 HTTP）</string>
     <string name="models_fetch_url">从链接下载</string>
-    <string name="models_downloading">正在下载 %1$s…… %2$d%%</string>
-    <string name="models_download_failed">下载失败：%1$s</string>
+        <string name="models_download_failed">下载失败：%1$s</string>
     <string name="models_size">%1$s</string>
 
     <string name="caps_header">允许助手碰哪些东西</string>
@@ -162,6 +161,21 @@
     <string name="sense_state_missing">需要下载 %1$s</string>
 
     <string name="models_download_busy">已经有下载在进行了。</string>
+    <string name="models_status">已装 %1$d 个 · 共 %2$s · 可用 %3$s</string>
+    <string name="models_in_use">使用中</string>
+    <string name="models_installed">已安装</string>
+    <string name="models_downloading">正在下载 %1$s… %2$d%%（%3$s / %4$s）</string>
+    <string name="models_mirror">[镜像 %1$d]</string>
+    <string name="models_unpacking">正在解包… %1$d%%</string>
+    <string name="models_bundled_ready">内置模型就绪</string>
+    <string name="models_will_load">%1$s 将在下次请求时加载</string>
+    <string name="models_delete_confirm">从这台手机上删除 %1$s（%2$s）？</string>
+    <string name="models_deleted">已删除</string>
+    <string name="models_delete_failed">删除失败</string>
+    <string name="models_bad_url">请粘贴直链 .gguf 地址。</string>
+    <string name="models_copying">正在导入…</string>
+    <string name="models_imported">已导入 %1$s（%2$s）</string>
+    <string name="models_import_failed">导入失败：%1$s</string>
     <string name="sense_ready_hint">准备好了。麦克风和看图按钮现在都在本机运行。</string>
     <string name="sense_selected">已选用 %1$s 负责听和看。</string>
 
