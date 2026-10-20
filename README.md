@@ -188,9 +188,17 @@ picked.
 
 Speech and pictures are handled by local models, not by the system speech service:
 the microphone records PCM with `AudioRecord`, the audio encoder turns it into
-tokens, and the model writes down what it heard. The picture button does the same
-with pixels. Both models are optional, downloaded on demand, and loaded only while
-they are being used.
+tokens, and the model writes down what it heard. The picture button opens a
+source dialog - take a **photo** with the system camera, record a **short
+video**, or **pick a picture** from the gallery. Capture and recording reuse
+the system camera app, so the app never asks for the camera permission; a
+recording is decoded into five evenly-spaced frames shown as clickable
+thumbnails, and the chosen frame follows the same on-device vision path as a
+picked picture (the small model reads one picture at a time, so a video is a
+frame reader, not a video analyst). When the encoder file is missing, the tap
+says so and jumps to the Models tab instead of failing further down. Both
+models are optional, downloaded on demand, and loaded only while they are
+being used.
 
 | Slot | Model | Released | Size | Measured on this phone |
 | --- | --- | --- | --- | --- |
