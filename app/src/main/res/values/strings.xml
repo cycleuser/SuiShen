@@ -178,6 +178,11 @@
     <string name="chat_mic_no_mic">No usable microphone on this phone.</string>
     <string name="chat_mic_model_deaf">The sensory model on this phone cannot hear audio.</string>
     <string name="chat_mic_listening">Listening — tap again to stop</string>
+    <string name="chat_listening">Listening…</string>
+    <string name="chat_listening_with">Listening… %1$d s</string>
+    <string name="chat_listening_hint">Tap the microphone again to end.</string>
+    <string name="chat_heard_so_far">Heard so far: %1$s</string>
+    <string name="chat_mic_working">Turning the recording into words… (about twice the recording\'s length on this phone)</string>
     <string name="chat_mic_failed">Could not transcribe that.</string>
     <string name="chat_mic_silence">That recording was silence.</string>
     <string name="chat_mic_nothing">Nothing was transcribed.</string>

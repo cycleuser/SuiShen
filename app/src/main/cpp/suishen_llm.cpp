@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <sched.h>
+#include <sys/syscall.h>
 
 #include "ggml-cpu.h"
 #include "llama.h"
@@ -1332,7 +1333,17 @@ Java_com_cycleuser_suishen_llm_SenseNative_nativeSenseRun(
     }
 
     sense->cancel.store(false);
+    const int64_t lock_start = now_ms();
+    LOGI("sense-run: enter pcm=%d rgb=%dx%d (tid %d)",
+         jpcm != nullptr ? env->GetArrayLength(jpcm) : 0,
+         jpcm != nullptr ? 0 : rgb_w, jpcm != nullptr ? 0 : rgb_h,
+         (int)syscall(SYS_gettid));
     std::unique_lock<std::mutex> lock(sense->mailbox);
+    const int64_t lock_wait = now_ms() - lock_start;
+    if (lock_wait > 50) {
+        LOGI("sense-run: waited %lld ms for the mailbox", (long long)lock_wait);
+    }
+    LOGI("sense-run: mailbox held, encoding");
     apply_plan(sense->ctx, sense->requested_threads, &sense->plan, &sense->plan_applied,
                &sense->threadpool, &sense->retired);
 
@@ -1405,9 +1416,13 @@ Java_com_cycleuser_suishen_llm_SenseNative_nativeSenseRun(
     const int64_t encode_ms = now_ms() - t_encode;
     mtmd_input_chunks_free(chunks);
     if (eval_rc != 0) {
+        mtmd_input_chunks_free(chunks);
+        LOGI("sense-run: encode failed rc=%d after %lld ms", eval_rc, (long long)encode_ms);
         throw_illegal_state(env, "the encoder failed (code " + std::to_string(eval_rc) + ")");
         return nullptr;
     }
+    LOGI("sense-run: encoded %lld ms, %lld context positions",
+         (long long)encode_ms, (long long)n_past);
 
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     sparams.no_perf = true;
@@ -1472,6 +1487,8 @@ Java_com_cycleuser_suishen_llm_SenseNative_nativeSenseRun(
     LOGI("sense: %zu prompt tokens, %d generated, encode %lld ms, decode %lld ms",
          n_chunk_tokens, n_generated, static_cast<long long>(encode_ms),
          static_cast<long long>(decode_ms));
+    LOGI("sense-run: exit in %lld ms total",
+         (long long)(now_ms() - lock_start));
     return env->NewStringUTF(generated.c_str());
 }
 

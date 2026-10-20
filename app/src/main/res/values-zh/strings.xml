@@ -172,6 +172,11 @@
     <string name="chat_mic_no_mic">这台手机没有可用的麦克风。</string>
     <string name="chat_mic_model_deaf">当前感知模型不能听音频。</string>
     <string name="chat_mic_listening">正在听 —— 再点一下结束</string>
+    <string name="chat_listening">正在听…</string>
+    <string name="chat_listening_with">正在听… %1$d 秒</string>
+    <string name="chat_listening_hint">再按一次麦克风结束。</string>
+    <string name="chat_heard_so_far">已听到：%1$s</string>
+    <string name="chat_mic_working">正在把录音转成文字…（这台手机上大约需要录音时长的两倍）</string>
     <string name="chat_mic_failed">这段没能转写出来。</string>
     <string name="chat_mic_silence">这段录音是静音。</string>
     <string name="chat_mic_nothing">没有识别出内容。</string>

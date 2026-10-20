@@ -36,6 +36,11 @@ class AudioRecorder(private val sampleRate: Int = 16000) {
     @Volatile
     private var level = 0f
 
+    /** Invoked from the audio thread when [MAX_SECONDS] was reached; the engine
+     *  thread has stopped reading, so the recording really is over and the UI
+     *  should hand it to the transcription instead of showing a stuck timer. */
+    var capReached: (() -> Unit)? = null
+
     private var samples = ShortArray(sampleRate * 4)
     private var count = 0
 
@@ -45,6 +50,27 @@ class AudioRecorder(private val sampleRate: Int = 16000) {
     fun amplitude(): Float = level
 
     val recordedSeconds: Float get() = count.toFloat() / sampleRate
+
+    /** Total samples captured so far, for live-chunk asks. */
+    val totalSamples: Int get() = count
+
+    /**
+     * Copy of the samples appended after [sinceSamples], as floats in [-1, 1].
+     *
+     * This is how the listening card shows what is being heard while the
+     * recording is still going: the UI asks for the tail every few seconds and
+     * transcribes just that slice. Guarded by the same monitor as [append], so
+     * a growing array cannot be copied mid-flip.
+     */
+    @Synchronized
+    fun samplesSince(sinceSamples: Int): FloatArray {
+        val from = sinceSamples.coerceIn(0, count)
+        val n = count - from
+        if (n <= 0) return FloatArray(0)
+        val out = FloatArray(n)
+        for (i in 0 until n) out[i] = samples[from + i] / 32768f
+        return out
+    }
 
     /** True when the phone lets us record at all. */
     fun canRecord(): Boolean = runCatching {
@@ -125,11 +151,13 @@ class AudioRecorder(private val sampleRate: Int = 16000) {
             level = level * 0.6f + normalised * 0.4f
             if (count >= sampleRate * MAX_SECONDS) {
                 AppLog.i(TAG, "hit the $MAX_SECONDS s limit")
+                capReached?.invoke()
                 break
             }
         }
     }
 
+    @Synchronized
     private fun append(chunk: ShortArray, read: Int) {
         if (count + read > samples.size) {
             var size = samples.size

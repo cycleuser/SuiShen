@@ -36,6 +36,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -71,6 +72,17 @@ class ChatFragment : Fragment() {
     /** Kept between taps so a second tap can stop the same recording. */
     private var recorder: AudioRecorder? = null
     private var senseJob: Job? = null
+
+    /** The "did it hear me" card's ticker, stopped with the recording. */
+    private var livePulse: Job? = null
+
+    /** One live tail being transcribed while the recording continues. */
+    private var chunkJob: Job? = null
+    private var chunkInFlight = false
+    private var transcribedAt = 0
+
+    /** Words shown on the listening card from already-transcribed chunks. */
+    private val partialWords = StringBuilder()
 
     /**
      * Coroutines that outlive the transcript: the sensory read takes most of a
@@ -348,6 +360,9 @@ class ChatFragment : Fragment() {
             return
         }
         val rec = recorder ?: AudioRecorder().also { recorder = it }
+        // Reaching the 60 s cap ends the recording; without this the card sat
+        // forever at "60 s" while the encoder thread had already stopped.
+        rec.capReached = { _binding?.root?.post { finishRecording(rec) } }
         if (!rec.canRecord()) {
             toast(getString(R.string.chat_mic_no_mic))
             return
@@ -370,6 +385,7 @@ class ChatFragment : Fragment() {
                     }
                     binding.micButton.alpha = 1f
                     binding.micButton.setColorFilter(0xFFE53935.toInt())
+                    startListeningLive()
                     toast(getString(R.string.chat_mic_listening))
                 } else {
                     // The pair loads but its encoder has no ears; that is a model
@@ -390,14 +406,24 @@ class ChatFragment : Fragment() {
     }
 
     private fun finishRecording(rec: AudioRecorder) {
+        livePulse?.cancel()
+        livePulse = null
+        chunkJob?.cancel()
+        chunkJob = null
+        transcribedAt = 0
         val pcm = rec.stop()
         binding.micButton.clearColorFilter()
         binding.micButton.alpha = 0.4f
         if (pcm.isEmpty()) {
             binding.micButton.alpha = 1f
+            _binding?.let { it.streamingCard.isVisible = false }
             toast(getString(R.string.chat_mic_silence))
             return
         }
+        // The card's live words end here; the full transcription takes over. The
+        // chunks were only ever an "it hears you" cue - the whole-utterance result
+        // is the one kept, because chunks lose words that straddle boundaries.
+        _binding?.let { it.streamingText.text = getString(R.string.chat_mic_working) }
         // Same app-lifetime as the picture read: a finished recording's words
         // must survive the view dying mid-transcription.
         senseJob = senseScope.launch {
@@ -424,8 +450,68 @@ class ChatFragment : Fragment() {
                     }
                 }
             } finally {
+                if (_binding != null) binding.streamingCard.isVisible = false
                 if (_binding != null) binding.micButton.alpha = 1f
                 voiceTurn = false
+            }
+        }
+    }
+
+    /**
+     * The answer to "did it hear me?" while talking.
+     *
+     * One ticker shows elapsed seconds and the eased microphone level, and hands
+     * every ~5 s tail of samples to the same on-device encoder, so words appear
+     * while you are still speaking. A chunk takes the engine 10-15 s on this
+     * phone, so the transcript trails the voice a little - it still proves the
+     * pipe is listening far better than silence does, and the whole recording is
+     * transcribed once more, in full, when the button is tapped again.
+     */
+    private fun startListeningLive() {
+        partialWords.setLength(0)
+        transcribedAt = 0
+        chunkInFlight = false
+        binding.streamingCard.isVisible = true
+        binding.streamingText.text = getString(R.string.chat_listening)
+        livePulse?.cancel()
+        livePulse = senseScope.launch {
+            val chunkSamples = 5 * 16000 // five seconds of 16 kHz mono
+            while (recorder?.isRecording == true && _binding != null) {
+                val rec = recorder ?: break
+                val secs = rec.recordedSeconds.toInt()
+                // One solid block per tenth of the eased peak; honest and steady.
+                val blocks = (rec.amplitude() * 10).toInt().coerceIn(0, 10)
+                val meter = "█".repeat(blocks) + if (blocks == 0) "▁" else ""
+                val head = "● " + getString(R.string.chat_listening_with, secs) + "  " + meter +
+                    '\n' + getString(R.string.chat_listening_hint)
+                val heard = if (partialWords.isEmpty()) "" else
+                    '\n' + getString(R.string.chat_heard_so_far, partialWords.toString().trim())
+                binding.streamingText.text = head + heard
+                // Hand the grown tail to the encoder, one slice at a time.
+                if (!chunkInFlight && rec.totalSamples - transcribedAt >= chunkSamples) {
+                    val pcm = rec.samplesSince(transcribedAt)
+                    transcribedAt += pcm.size
+                    chunkInFlight = true
+                    chunkJob?.cancel()
+                    chunkJob = senseScope.launch {
+                        try {
+                            val text = withContext(Dispatchers.IO) {
+                                SenseEngine.transcribe(requireContext(), prefs, pcm, 16000)
+                            }.text.trim()
+                            if (text.isNotBlank()) {
+                                if (partialWords.isNotEmpty()) partialWords.append(' ')
+                                partialWords.append(text)
+                            }
+                        } catch (t: Throwable) {
+                            if (t !is kotlinx.coroutines.CancellationException) {
+                                AppLog.w("chat", "live chunk failed: ${t.message}")
+                            }
+                        } finally {
+                            chunkInFlight = false
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(300)
             }
         }
     }
@@ -860,12 +946,17 @@ class ChatFragment : Fragment() {
         dialog?.dismiss()
         dialog = null
         job = null
+        livePulse?.cancel()
+        livePulse = null
+        chunkJob?.cancel()
+        chunkJob = null
         // A recording must stop with the screen it belongs to; a finished read
         // must not - that is the whole point of senseScope.
         if (recorder?.isRecording == true) {
             senseJob?.cancel()
             senseJob = null
         }
+        transcribedAt = 0
         recorder?.cancel()
         recorder = null
         _binding = null
