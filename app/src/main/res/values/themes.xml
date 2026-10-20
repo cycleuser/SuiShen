@@ -6,10 +6,29 @@
         <item name="colorPrimaryContainer">@color/cu_primary_container</item>
         <item name="colorOnPrimaryContainer">@color/cu_on_primary_container</item>
         <item name="colorSecondary">@color/cu_secondary</item>
+        <item name="colorOnSecondary">@color/cu_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/cu_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/cu_on_secondary_container</item>
+        <item name="colorTertiary">@color/cu_tertiary</item>
+        <item name="colorOnTertiary">@color/cu_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/cu_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/cu_on_tertiary_container</item>
         <item name="colorSurface">@color/cu_surface</item>
         <item name="colorOnSurface">@color/cu_on_surface</item>
         <item name="colorSurfaceVariant">@color/cu_surface_variant</item>
         <item name="colorOnSurfaceVariant">@color/cu_on_surface_variant</item>
+        <item name="colorOnBackground">@color/cu_on_background</item>
+        <item name="android:colorBackground">@color/cu_surface</item>
+        <item name="colorOutline">@color/cu_outline</item>
+        <item name="colorOutlineVariant">@color/cu_outline_variant</item>
+        <item name="colorSurfaceContainer">@color/cu_surface_container</item>
+        <item name="colorSurfaceContainerLow">@color/cu_surface_container_low</item>
+        <item name="colorSurfaceContainerHigh">@color/cu_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/cu_surface_container_highest</item>
+        <item name="colorSurfaceContainerLowest">@color/cu_surface_container_lowest</item>
+        <item name="colorSurfaceDim">@color/cu_surface_dim</item>
+        <item name="colorSurfaceBright">@color/cu_surface_bright</item>
+
         <item name="android:statusBarColor">@color/cu_surface</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
