@@ -57,11 +57,11 @@
                 android:text="@string/suggest_timer" />
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/chipScreen"
+                android:id="@+id/chipBattery"
                 style="@style/Widget.Material3.Chip.Assist"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/suggest_screen" />
+                android:text="@string/suggest_battery" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipShelf"

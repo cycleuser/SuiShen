@@ -13,6 +13,7 @@ import com.cycleuser.suishen.util.MemoryStore
 import com.cycleuser.suishen.util.Power
 import com.cycleuser.suishen.util.Prefs
 import com.cycleuser.suishen.util.Speaker
+import java.util.Locale
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,11 +113,18 @@ object AgentRuntime {
         val path = prefs.modelPath
             ?: return Result.failure(IllegalStateException("no model selected"))
         _state.value = AgentState.LOADING_MODEL
-        _statusLine.value = "loading model"
+        _statusLine.value = appContext.getString(R.string.chat_status_loading)
         return try {
+            val started = System.currentTimeMillis()
             engine.load(path, prefs.nCtx, prefs.nThreads, prefs.nBatch)
+            val seconds = (System.currentTimeMillis() - started) / 1000.0
+            // The chat line already carries the model's name, so the status line
+            // says only what happened: loading a two-gigabyte model on a phone is
+            // slow enough that people want to know it finished and how long it took.
+            AppLog.i(TAG, "model ready: ${engine.facts.desc.ifEmpty { path }} " +
+                "(%.1f s)".format(Locale.US, seconds))
             _state.value = AgentState.IDLE
-            _statusLine.value = "${engine.facts.desc.ifEmpty { path.substringAfterLast('/') }} ready"
+            _statusLine.value = appContext.getString(R.string.chat_status_ready, seconds)
             Result.success(Unit)
         } catch (t: Throwable) {
             AppLog.e(TAG, "model load failed", t)
@@ -128,7 +136,7 @@ object AgentRuntime {
     fun unload() {
         engine.unload()
         _state.value = AgentState.IDLE
-        _statusLine.value = "model unloaded"
+        _statusLine.value = appContext.getString(R.string.chat_status_unloaded)
         resetConversation()
     }
 
@@ -252,6 +260,8 @@ object AgentRuntime {
         // and a growing history). The second identical call earns a hard nudge, the
         // third ends the turn with whatever the tool already said.
         var lastCall: String? = null
+        var lastUnknown: String? = null
+        var handedOver = false
         var repeated = 0
         var lastObservation: String? = null
         val maxSteps = prefs.maxSteps.coerceIn(1, 24)
@@ -320,13 +330,29 @@ object AgentRuntime {
                 if (speak || prefs.speakReplies) Speaker.speak(answer)
                 compactHistory(aggressive = false)
                 _state.value = AgentState.IDLE
-                _statusLine.value = "done in $step step(s)"
+                _statusLine.value = appContext.getString(R.string.chat_status_steps, step)
                 return
             }
 
             val toolName = parsed.tool!!
             val spec = tools.find(toolName)
             if (spec == null) {
+                if (toolName == lastUnknown) {
+                    // It was given the list of tools and asked for the same impossible
+                    // one again. A small model does this until the step budget runs
+                    // out, so the transcript says what happened instead of a row of
+                    // identical warnings.
+                    AppLog.w(TAG, "giving up on unknown tool \"$toolName\"")
+                    append(
+                        ChatItem.Note(
+                            "stopped: the model keeps asking for \"$toolName\", which is not one of " +
+                                "its tools. Ask again, or load a larger model.",
+                            error = true,
+                        )
+                    )
+                    break
+                }
+                lastUnknown = toolName
                 val names = tools.tools.joinToString(", ") { it.name }
                 history += ChatMessage(
                     "user",
@@ -349,6 +375,7 @@ object AgentRuntime {
                     if (!last.isNullOrBlank() && !last.startsWith("error:")) {
                         append(ChatItem.Note("the model kept calling ${spec.name}, so here is what it returned"))
                         append(ChatItem.Agent(last))
+                        handedOver = true
                     } else {
                         append(
                             ChatItem.Note(
@@ -390,13 +417,27 @@ object AgentRuntime {
             compactHistory(aggressive = false)
         }
 
-        if (step >= maxSteps && _state.value != AgentState.IDLE) {
-            append(
-                ChatItem.Note(
-                    "Stopped after $maxSteps steps without a final answer. Raise the step limit in Settings or rephrase the request.",
+        // Every break out of the loop above already said why in the transcript. What
+        // they all still have to do is put the interface back to idle: a turn that
+        // stops early without this leaves "Thinking…" on screen, the send button
+        // dead, and the app looking frozen while nothing at all is running.
+        if (_state.value != AgentState.IDLE) {
+            if (step >= maxSteps) {
+                append(
+                    ChatItem.Note(
+                        "Stopped after $maxSteps steps without a final answer. " +
+                            "Raise the step limit in Settings or rephrase the request.",
+                    )
                 )
-            )
+            }
             _state.value = AgentState.IDLE
+            // Handing the tool's own result over as the answer is a finished turn,
+            // not a failure; "stopped" there reads like nothing was answered.
+            _statusLine.value = if (handedOver) {
+                appContext.getString(R.string.chat_status_steps, step)
+            } else {
+                appContext.getString(R.string.chat_status_stopped)
+            }
         }
     }
 

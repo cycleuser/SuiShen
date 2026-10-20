@@ -111,7 +111,7 @@ class ChatFragment : Fragment() {
 
         binding.chipMute.setOnClickListener { submit(getString(R.string.suggest_mute)) }
         binding.chipTimer.setOnClickListener { submit(getString(R.string.suggest_timer)) }
-        binding.chipScreen.setOnClickListener { submit(getString(R.string.suggest_screen)) }
+        binding.chipBattery.setOnClickListener { submit(getString(R.string.suggest_battery)) }
         binding.chipShelf.setOnClickListener {
             // Not a command: open the shelf and let the user pick a book.
             (activity as? MainActivity)?.openTab(R.id.nav_library)
@@ -179,23 +179,34 @@ class ChatFragment : Fragment() {
                     AgentRuntime.state.collect { state -> render(state) }
                 }
                 launch {
-                    AgentRuntime.statusLine.collect { line ->
-                        val model = AgentRuntime.engine.facts
-                        val name = model.name.ifEmpty {
-                            model.desc.ifEmpty { "" }
-                        }
-                        binding.toolbar.subtitle = when {
-                            name.isNotBlank() -> if (line.isBlank()) name else "$name • $line"
-                            AgentRuntime.engine.isLoaded -> line
-                            prefs.modelPath == null -> getString(R.string.chat_no_model)
-                            else -> getString(R.string.chat_loading_model)
-                        }
-                    }
+                    AgentRuntime.statusLine.collect { renderSubtitle() }
+                }
+                launch {
+                    AgentRuntime.state.collect { renderSubtitle() }
                 }
                 launch {
                     AgentRuntime.pendingConfirm.collect { request -> showConfirm(request) }
                 }
             }
+        }
+    }
+
+    /**
+     * The line under the title, and it has to say what is true right now. A model
+     * that is selected but not loaded is not "loading": someone told otherwise
+     * waits for a first token that will never arrive until they send a message.
+     */
+    private fun renderSubtitle() {
+        val line = AgentRuntime.statusLine.value
+        val model = AgentRuntime.engine.facts
+        val name = model.name.ifEmpty { model.desc }
+        binding.toolbar.subtitle = when {
+            name.isNotBlank() -> if (line.isBlank()) name else "$name • $line"
+            AgentRuntime.engine.isLoaded -> line
+            prefs.modelPath == null -> getString(R.string.chat_no_model)
+            AgentRuntime.state.value == AgentState.LOADING_MODEL ->
+                getString(R.string.chat_loading_model)
+            else -> getString(R.string.chat_model_not_loaded)
         }
     }
 
