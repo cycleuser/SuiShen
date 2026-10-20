@@ -207,6 +207,7 @@
     <string name="reader_keep_note">Keep a note</string>
     <string name="reader_note_hint">What do you want to remember about this?</string>
     <string name="reader_note_save">Save</string>
+<string name="reader_note_saved">Note kept</string>
     <string name="reader_ask_model">Ask the model</string>
     <string name="reader_send_to_chat">Send to chat</string>
     <string name="reader_ask_template">在 %1$s 里读到这一段：「%2$s」\n讲讲这段的意思和它在作品里的作用。</string>

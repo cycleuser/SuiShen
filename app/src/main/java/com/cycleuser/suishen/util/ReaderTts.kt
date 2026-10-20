@@ -50,10 +50,14 @@ class ReaderTts(
 
                     override fun onDone(utteranceId: String?) {
                         val index = utteranceId?.toIntOrNull() ?: return
+                        if (index != next - 1) return // a stale callback after stop or jump
+                        if (!speaking) return
                         next = index + 1
                         if (next >= chunks.size) {
                             speaking = false
                             onFinished()
+                        } else {
+                            queueAhead()
                         }
                     }
 
@@ -90,20 +94,40 @@ class ReaderTts(
         next = 0
     }
 
+    /** Which chunk holds this absolute character offset, or the first chunk. */
+    fun chunkAt(offset: Int): Int {
+        val index = chunks.indexOfFirst { offset < it.end }
+        return if (index < 0) 0 else index
+    }
+
+    /** The chunk the engine reports as speaking, or null past the end. */
+    fun chunk(index: Int): Chunk? = chunks.getOrNull(index)
+
     fun start(fromChunk: Int = next) {
         next = fromChunk.coerceIn(0, (chunks.size - 1).coerceAtLeast(0))
         speakFrom(next)
     }
 
+    /**
+     * Queues a short lookahead from the current chunk, never the whole book.
+     *
+     * Queuing ~20,000 engine.speak() calls for a 5 MB work ANRs the app before
+     * the first word is spoken; the engine only needs enough work to bridge a
+     * callback, and [onDone] tops the queue up.
+     */
     private fun speakFrom(index: Int) {
         val engine = tts
         if (engine == null || !ready || chunks.isEmpty()) return
         speaking = true
-        // Queue everything from the current chunk; the engine reports progress and
-        // stopping simply flushes the queue.
-        for (i in index until chunks.size) {
+        queueAhead()
+    }
+
+    private fun queueAhead() {
+        val engine = tts ?: return
+        val limit = minOf(chunks.size, next + LOOKAHEAD)
+        for (i in next until limit) {
             val id = i.toString()
-            val mode = if (i == index) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val mode = if (i == next) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             runCatching { engine.speak(chunks[i].text, mode, null, id) }
                 .onFailure { AppLog.w("tts", "speak $i failed: ${it.message}") }
         }
@@ -132,6 +156,9 @@ class ReaderTts(
     }
 
     companion object {
+        /** How many queued chunks stand between play and the engine running dry. */
+        private const val LOOKAHEAD = 16
+
         /**
          * Paragraph-sized chunks: big enough that the engine is not restarted every
          * sentence, small enough that a highlight and a pause land where the reader

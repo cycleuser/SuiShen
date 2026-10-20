@@ -201,6 +201,7 @@
     <string name="reader_keep_note">记笔记</string>
     <string name="reader_note_hint">关于这段，你想记下什么？</string>
     <string name="reader_note_save">保存</string>
+<string name="reader_note_saved">笔记已保存</string>
     <string name="reader_ask_model">问模型</string>
     <string name="reader_send_to_chat">发到对话</string>
     <string name="reader_ask_template">在 %1$s 里读到这一段：「%2$s」\n讲讲这段的意思和它在作品里的作用。</string>

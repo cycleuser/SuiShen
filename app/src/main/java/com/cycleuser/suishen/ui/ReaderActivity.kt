@@ -47,6 +47,9 @@ class ReaderActivity : AppCompatActivity() {
     private var highlightFrom = 0
     private var highlightTo = 0
 
+    /** Where the last long-press selection started, so read-aloud keeps its place. */
+    private var lastSelectionStart = 0
+
     /**
      * A stored work marks its headings with markdown ("## Part I Writing"). That
      * is structure, not prose: the marker is stripped before anything measures
@@ -177,6 +180,7 @@ class ReaderActivity : AppCompatActivity() {
         windowEnd = to
         renderWindow(highlight)
         binding.readerScroll.scrollTo(0, 0)
+        updateProgress()
         binding.readerStatus.text = if (to < body.length) {
             getString(R.string.reader_window, from + 1, to, body.length)
         } else {
@@ -243,6 +247,25 @@ class ReaderActivity : AppCompatActivity() {
         binding.readerScroll.setBackgroundColor(bg)
         binding.readerText.setTextColor(fg)
         binding.readerStatus.setTextColor(muted)
+        // The paper changes; the system-bar icons must follow it or the warm paper
+        // gets dark icons on a light strip and the dark paper invisible ones.
+        val controller = androidx.core.view.WindowInsetsControllerCompat(window, binding.root)
+        when (theme) {
+            1 -> {
+                controller.isAppearanceLightStatusBars = true
+                controller.isAppearanceLightNavigationBars = true
+            }
+            2 -> {
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
+            else -> {
+                controller.isAppearanceLightStatusBars = resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_NO
+                controller.isAppearanceLightNavigationBars = controller.isAppearanceLightStatusBars
+            }
+        }
     }
 
     private fun pickPaper() {
@@ -274,6 +297,8 @@ class ReaderActivity : AppCompatActivity() {
         val fraction = binding.readerScroll.scrollY.toFloat() / span
         val overall = (windowStart + (windowEnd - windowStart) * fraction) / body.length.coerceAtLeast(1)
         binding.readerProgress.setProgressCompat((overall * 1000).toInt().coerceIn(0, 1000), true)
+        binding.readerPercent.text =
+            String.format(java.util.Locale.getDefault(), "%.1f%%", overall * 100f)
     }
 
     /** Play or pause the spoken version, starting from what is on screen. */
@@ -301,11 +326,8 @@ class ReaderActivity : AppCompatActivity() {
 
     private val WINDOW = 240_000
 
-    private fun chunkAt(offset: Int): Int {
-        val chunks = ReaderTts.split(body)
-        val index = chunks.indexOfFirst { offset < it.end }
-        return if (index < 0) 0 else index
-    }
+    /** The chunk that contains this absolute offset, in the cached split. */
+    private fun chunkAt(offset: Int): Int = reader?.chunkAt(offset) ?: 0
 
     /** Character offset at the top of the visible area. */
     private fun visibleOffset(): Int {
@@ -317,7 +339,7 @@ class ReaderActivity : AppCompatActivity() {
     /** Highlight the spoken chunk and keep it on screen. */
     private fun onChunk(index: Int) {
         runOnUiThread {
-            val chunk = ReaderTts.split(body).getOrNull(index) ?: return@runOnUiThread
+            val chunk = reader?.chunk(index) ?: return@runOnUiThread
             highlightFrom = chunk.start
             highlightTo = chunk.end
             highlight(chunk.start, chunk.end)
@@ -402,6 +424,7 @@ class ReaderActivity : AppCompatActivity() {
             if (endAt <= startAt) return@setOnLongClickListener false
             val quote = body.substring(startAt, endAt).trim()
             if (quote.isBlank()) return@setOnLongClickListener true
+            lastSelectionStart = startAt
             highlight(startAt, endAt)
             showActions(quote)
             true
@@ -453,13 +476,27 @@ class ReaderActivity : AppCompatActivity() {
             .setTitle(quote.take(120))
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> handToChat(quote)
+                    // Ask: the question template goes into the chat box for editing.
+                    0 -> handToChat(quote, send = false)
                     1 -> keepNote(quote)
+                    // Read aloud from the selection in book order, not from the quote
+                    // alone - speaking an island of text desynchronises the highlight
+                    // from the body and scrolls the window away to the start.
                     2 -> reader?.let { r ->
-                        r.setText(quote)
-                        r.prepare(this) { ok -> if (ok) r.start(0) }
+                        r.prepare(this) { ok ->
+                            if (ok) {
+                                r.start(chunkAt(lastSelectionStart))
+                                binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+                                    ?.setIcon(R.drawable.ic_pause)
+                            } else {
+                                android.widget.Toast.makeText(
+                                    this, R.string.reader_no_tts, android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
                     }
-                    3 -> handToChat(quote)
+                    // Send: the passage goes to the chat and is answered as-is.
+                    3 -> handToChat(quote, send = true)
                     else -> {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("text", quote))
@@ -468,7 +505,9 @@ class ReaderActivity : AppCompatActivity() {
                 }
             }
             .setOnDismissListener {
-                if (reader?.isSpeaking != true) binding.readerText.text = body
+                // Back to the slice on screen - this used to set the whole book
+                // (millions of characters) into the one TextView on every dismiss.
+                renderWindow(if (reader?.isSpeaking == true) highlightFrom to highlightTo else null)
             }
             .show()
     }
@@ -485,19 +524,33 @@ class ReaderActivity : AppCompatActivity() {
             .setView(field)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.reader_note_save) { _, _ ->
-                lifecycleScope.launch(Dispatchers.IO) {
-                    Notes.add(this@ReaderActivity, w, quote, field.text?.toString().orEmpty())
+                lifecycleScope.launch {
+                    val note = field.text?.toString().orEmpty()
+                    withContext(Dispatchers.IO) {
+                        Notes.add(this@ReaderActivity, w, quote, note)
+                    }
+                    // The save is quiet otherwise: nothing says it landed.
+                    runCatching {
+                        android.widget.Toast.makeText(
+                            this@ReaderActivity, R.string.reader_note_saved,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
             }
             .show()
     }
 
-    /** Sends the passage to the chat box, prefilled, with the source named. */
-    private fun handToChat(quote: String) {
+    /** Quote sent to the chat: prefilled for editing, or fired off straight away. */
+    private fun handToChat(quote: String, send: Boolean) {
         val w = work ?: return
-        val prompt = getString(R.string.reader_ask_template, w.label(), quote.take(600))
         val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_PREFILL, prompt)
+            if (send) {
+                putExtra(MainActivity.EXTRA_ASK, quote)
+            } else {
+                val prompt = getString(R.string.reader_ask_template, w.label(), quote.take(600))
+                putExtra(MainActivity.EXTRA_PREFILL, prompt)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
