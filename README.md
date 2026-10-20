@@ -11,14 +11,14 @@ comes with a self-test that tells you, on your hardware, which part of the
 pipeline is broken when something is.
 
 Measured on a **moto g67 power 5G** (Android 15, 12 GB RAM, 8 cores:
-4&times;1.95 GHz + 4&times;2.40 GHz) on 2026-10-18, with the bundled 350M model:
+4&times;1.95 GHz + 4&times;2.40 GHz) on 2026-10-20, with the current build:
 
 ```text
-model load          264 ms
-decode              43.5 tokens/s      (grammar off)
-end to end          19.3 tokens/s      (grammar on, i.e. agent mode)
-one agent round trip                    ~20 s  (question -> tool -> answer)
-self-test           no failures, 1 warning
+bundled 350M        loads in 550 ms, decodes at 60.4 tokens/s (grammar off)
+agent model used    Qwen3.5-0.8B Q4_K_M, loads in 930 ms, decodes at 21.5 tokens/s
+one agent round trip   13.1 s   (question -> time_now -> answer, 131k context)
+shelf               1557 works, 367 MB, a query in about a millisecond
+self-test           14 passed, 0 failed, 1 warning
 ```
 
 | Chat | Shelf | Reader | Control |
@@ -52,24 +52,42 @@ scripts/install.sh          # install, then restore what a reinstall clears
 ```
 
 `scripts/selftest.sh` (or the *Control* tab's **Run self-test** button) prints a
-report like this one, taken from the device above:
+report like this one, taken from the device above on 2026-10-20 with Qwen3.5-0.8B
+selected as the agent model:
 
 ```text
 [PASS] 3. model
-       loaded in 264 ms
-       desc=lfm2 350M Q4_K - Medium  ctx=4096/128000  vocab=65536
+       files/models/Qwen3.5-0.8B-Q4_K_M.gguf (507 MB)
+       loaded in 1280 ms
+       desc=qwen35 0.8B Q4_K - Medium  ctx=131072/262144  vocab=248320  template=true
 [PASS] 3b. cpu / thread plan
-       cpus=8 allowed=0-6 (7 usable)
-       engine threads: 3  (pinned to the fast cores)
+       cpus=8 allowed=0-7 (8 usable)
+       engine threads: 4  (pinned to the fast cores)
 [PASS] 5. decode speed, no grammar
-       40 tokens | decode 920 ms (43.48 tok/s) | sample 23 ms | prefill 682 ms
-[PASS] 7. tool execution
-       7 tools, 0 failed
-[PASS] 9. full agent round trip
+       40 tokens | decode 1853 ms (21.59 tok/s) | sample 83 ms | prefill 885 ms
+[PASS] 8. screen reading
+       30 lines, foreground=com.cycleuser.suishen
+[PASS] 10. full agent round trip
        asked: "what time is it right now?"
-       answer: 2026-10-18T21:54:02
+       tools called: time_now
+       answer: 2026-10-20 09:34:32
+       13119 ms, 5 transcript rows
+[PASS] 11. shelf readings
+       1557 works in 6 collections
+       ok   公有领域世界文学名著集 (565): THE CONFESSION OF
+       ok   大学英语四六级真题 (250): 2013年12月大学英语六级真题（第1套）
+       ok   相声文本库 (234): 篇名: 《一肚子“三国”》
+       ok   考研政治真题 (45): 1994年考研政治·马原真题汇总
+       ok   考研英语真题 (46): 1998年考研英语（一）真题
+       ok   诺贝尔文学奖作品集 (417): 《一个人的圣经》
 RESULT: no failures, 1 warning(s), 0 skipped.
 ```
+
+Stage 11 is the part that stopped being a smoke test. It opens a real work in every
+collection and fails if the text is empty, if it starts with wiki scaffolding, or if
+the opening is nothing but a contents list - and that last check needs evidence (a
+目录/Contents heading, or lines running to a page number), because the cast list of a
+novel and the first line of a 相声 script are both legitimately short lines.
 
 `scripts/model_survey.sh` (the *Control* tab's **Survey every model on this phone**,
 or `make models`) asks a different question. The self-test measures the model you
@@ -79,14 +97,35 @@ trained context, decode speed with and without the grammar, and an answer in Eng
 and in Chinese. The two sense models are tested in their own slot - a real
 transcription for the ears, a real caption for the eyes - because a multimodal
 weight that loads is not the same as one that can hear.
+
 ```text
 [PASS] Qwen3.5-0.8B-Q4_K_M.gguf
-       533 MB, loaded in 1206 ms
-       ctx 4096/262144  vocab 248320  params 0.8B  template=true
-       decode 24.6 tok/s (prefill 108 tok in 4021 ms)
+       507 MB, loaded in 930 ms
+       ctx 4096/262144  vocab 248320  params 752393024  template=true
+       decode 21.5 tok/s (prefill 39 tok in 877 ms)
        en: OK
-       zh: 我是通义千问，一个聪明、善良的AI助手。
+       zh: 你好！我是Qwen3.5，一个基于通义千问大语言模型研发的超大规模多模态模型…
+       json: {"thought": "The user wants a simple greeting…", "final": "Hello!"}
+       [PASS] model: Qwen3.5-0.8B-Q4_K_M.gguf + mmproj-Qwen3.5-0.8B-F16.gguf
+       image (sense-test.png): 设置 / 无线网络 / 已连接 HomeWiFi / 电池 / 64% 剩余…
+               encode 42755 ms, decode 3169 ms, 61 tokens, 45954 ms total
+       (used as this app's eyes model)
 ```
+
+The whole run, every GGUF on the phone, 2026-10-20:
+
+| Model | Size | Load | Decode | What it said in Chinese | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3.5-0.8B Q4_K_M | 507 MB | 930 ms | 21.5 tok/s | 你好！我是 Qwen3.5… (correct) | agent model, and the eyes model with its mmproj |
+| LFM2.5-1.2B-Instruct Q4_K_M | 697 MB | 1331 ms | 20.3 tok/s | 我是一个 AI 助手… (correct) | pass |
+| LFM2.5-350M Q4_K_M | 218 MB | 550 ms | 60.4 tok/s | 本人是一名软件开发者… (wrong: asked who it is) | pass, but see below |
+| Gemma 4 E2B Q4_0 | 2709 MB | 1444 ms | 8.7 tok/s | 我是一个大型语言模型，由 Google 训练 (correct) | ears model: 3.3 s of English speech in 13.3 s, transcribed as "Good morning, please see a timer for 10 minutes" - right except one word, "see" for "set" |
+
+The 350M is the one row with an asterisk: it is by far the fastest thing on this
+phone and it produces valid tool JSON, but asked 你是谁 it answers "本人是一名软件开发者，
+擅长人工智能与数据分析" - it is completing a sentence about a person, not identifying
+itself - and its JSON came out as `{"thought": "Final: true"⏎⏎,"final":"true"}`, which
+parses and means nothing. Speed and usefulness are different axes on this hardware.
 
 ### Then give it four permissions
 
@@ -280,9 +319,24 @@ stream has to be left audible when silencing.
 ## The shelf: reading, listening, notes
 
 One SQLite file is the whole shelf: the phone reads it, the model searches it, and
-you never search a ZIM by hand. Six collections are in it today - public-domain
-classics, Nobel laureates, sketch-comedy scripts, and three exam sets (CET-4/6,
-postgraduate English, postgraduate politics) - 1563 works, 386 MB:
+you never search a ZIM by hand. Six collections are in it today, 1557 works, 367 MB:
+
+| Collection | Works | Characters | What it actually is |
+| --- | --- | --- | --- |
+| 公有领域世界文学名著集 | 565 | 282.5 M | full texts, Project Gutenberg and Wikisource |
+| 诺贝尔文学奖作品集 | 417 | 72.3 M | laureate works, but see the warning below |
+| 大学英语四六级真题 | 250 | 8.0 M | CET-4/6 papers with answer keys, 2013-2026 |
+| 相声文本库 | 234 | 1.1 M | crosstalk and sketch scripts |
+| 考研英语真题 | 46 | 1.1 M | postgraduate English (I and II), 1998-2026 |
+| 考研政治真题 | 45 | 0.5 M | postgraduate politics, 1994-2025, by year and by topic |
+
+Read the middle column before believing the row count. 231 of the 417 Nobel entries
+are under 600 characters - author cards and one-paragraph introductions that the
+source archive itself carries as pages - and only 121 are over 3000. The collection is
+a catalogue of laureates with a decent number of real texts in it, not 417 books.
+Six pure scaffolding pages (two archive READMEs, three tables of contents, one list of
+download links) are dropped when the database is built, which is why the ZIM entry
+counts above add up to 1563 rather than 1557.
 
 ```bash
 make library            # $ZIM_DIR/*.zim -> library.db -> the phone
@@ -360,6 +414,20 @@ lines (Stray Birds, the Nobel poems) keep their breaks. A five-million-character
 work is shown 240 000 characters at a time, because laying out all of Shakespeare
 in one TextView reads as a hang.
 
+Headings survive as structure rather than as noise. `to_text` writes an `<h2>` as
+`## …` into the database, and the reader strips the marker once when it loads a work
+and renders the line bold at 1.14x. That order matters: the stripped text is the one
+everything else measures - reading progress, the sentence picked by a long press, and
+what the speech synthesiser is handed - so the position in the book cannot drift out
+of step with what is on screen. A CET paper with its Part II / Section A / Passage One
+headings bold is legible; the same paper as one flat wall of text is not.
+
+The exam scrapers get scrubbed on the way in. The postgraduate-politics pages are the
+output of a keyword crawler, so lines like `来源汇总`, `共检出 12 题`, `命中：xxx` and
+`（score=7）` tags are removed before the text reaches the database - the rebuild
+checks for zero residue, because a crawler's log reading like exam content is the
+worst kind of dirty data.
+
 The page count is honest: the two literature archives carry 1 010 entries and 985
 works survive the cleaning; the rest were empty pages, index pages, or Wiki
 scaffolding.
@@ -367,15 +435,34 @@ scaffolding.
 ### The interaction details that matter
 
 * **First-run chips.** The empty chat shows four things it can do right now -
-  mute, a ten-minute timer, "what is on my screen?", and the shelf. They are the
-  commands that run locally, so a new user sees the point of the app before the
-  model has finished loading. They disappear once a conversation starts.
+  mute, a ten-minute timer, "how much battery is left?", and the shelf. Two of them
+  run without a model at all and the fourth is plain navigation, so a new user sees
+  the point of the app before the model has finished loading. The battery question is
+  there because it is the one model-backed question a 0.8B reliably gets right
+  (`device_info`, answered "80%" in about 13 s). "What is on my screen?" used to be a
+  chip. It is gone: the 0.8B answered it by asking for a tool called `screen`, which
+  does not exist, twice in a row, and a starter that ends in an error message is
+  worse than no starter.
 * **Continue reading.** The shelf opens with the last five works and how far into
   them you are, because a shelf you cannot resume is a file browser.
 * **Chips, and search while typing.** The shelf opens with a row of collection
   chips (each with its count) instead of one long undifferentiated list, and the
-  search box answers 260 ms after the last keystroke: with 1563 works, pressing a
-  button per character is not search.
+  search box answers 260 ms after the last keystroke: with 1557 works, pressing a
+  button per character is not search. The line above the chips tells you what you
+  are looking at - the collection's name and count when one is selected, "1557 works
+  · all collections" when none is. The chips are rebuilt when the view is rebuilt,
+  because the navigation bar recreates the fragment on every tab change and a cached
+  row of chips meant the filters vanished the first time you went to Chat and back.
+* **A status line that does not lie.** Under the app name, the chat says what is
+  actually true: "Model selected, not loaded yet" before anything is loaded (it used
+  to say "Loading model…" the moment a model was merely picked, which was never what
+  happened), then "Qwen3.5-0.8B · ready in 1.3 s", then "done in 1 step(s)".
+* **A dead end says so.** When the model asks for a tool that does not exist it is
+  told the list once. Ask for the same impossible tool again and the turn stops with
+  "the model keeps asking for \"screen\", which is not one of its tools" instead of
+  spending the remaining six steps on it. Related: every early exit from the agent
+  loop now puts the interface back to idle - a version of this left "Thinking…" on
+  screen with a dead send button after a stop, with nothing at all still running.
 * **Reading comfort.** Text size is two menu taps and it is remembered; a thin
   progress bar shows how far into the work this screen is; the place survives
   closing the app. **Paper colour** is a menu choice with three settings - the app
@@ -438,12 +525,26 @@ it is a property of the weights and not of the pipeline: the same self-test runs
 `time_now`, `device_info`, `current_app` and the rest directly, without the
 model, and they all work.
 
-Load a bigger model and the same protocol should behave better; the catalogue
-includes LFM2.5-1.2B-Instruct and Qwen3.5-0.8B (both 2026), and the app will
-happily load any GGUF you have. **That is a reasonable expectation, not a measurement I have made
-on this device** — the numbers in this README are all from the bundled 350M.
+Load a bigger model and the same protocol behaves better, and that is no longer an
+expectation but a measurement on this device. All four GGUF files on the phone have
+now been through the survey and the self-test:
+
+| Model | Follows the JSON protocol | Uses its tools | Fails how |
+| --- | --- | --- | --- |
+| LFM2.5-350M | shape yes, content no | in the round trip it wrote down an invented time instead of calling `time_now` | answers 你是谁 with a made-up biography, emits `{"thought": "Final: true", "final": "true"}` |
+| Qwen3.5-0.8B | yes | yes - `time_now`, `device_info`, `library_search`/`library_read` in real runs | invents tool *names* it likes the sound of ("screen"), and under the raw grammar test still writes "12:00 PM" instead of calling `time_now` |
+| LFM2.5-1.2B | yes | not run in the loop, only in the survey | nothing visible, and no reason to believe it is magic |
+| Gemma 4 E2B | yes | not run in the loop | 8.7 tokens/s means the 13 s round trip above is nearer 35 s before prefill |
+
+The self-test reports the grammar-test failure as a warning and not a failure, because
+it is a property of the weights and not of the pipeline: the same self-test runs
+`time_now`, `device_info`, `current_app` and the rest directly, without the model, and
+they all work.
+
 Rule of thumb from what I have measured: below about 1B parameters expect a fast
-typist, above about 1.5B expect an assistant that actually uses its tools.
+typist that occasionally types confident nonsense, above about 1.5B expect an
+assistant that actually uses its tools, and on this phone anything above about 1.5B
+also costs you a tenfold drop in tokens per second.
 
 ## Troubleshooting
 
