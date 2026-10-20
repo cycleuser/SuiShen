@@ -53,6 +53,30 @@ object AgentRuntime {
     private const val MAX_GARBLED_RETRIES = 2
     private const val CONFIRM_TIMEOUT_MS = 60_000L
 
+    /** The easy cases: the protocol's own words, which are never an answer. */
+    private val DEGENERATE_ANSWERS = setOf("final", "thought", "true", "false", "null", "none")
+
+    /**
+     * Is this "final" an answer, or a placeholder wearing the shape of one?
+     *
+     * A small model that is told to stop calling tools sometimes fills the field
+     * with filler - the protocol's own word ("final"), or "the answer". Listing
+     * the words does not work, because there is no end of them. What does work is
+     * grounding: a real short answer is nearly always a piece of what the tool
+     * just handed back ("80%" is inside "battery: 80%"), so a short answer with
+     * nothing in common with the observation is noise. Anything long is left
+     * alone; a paraphrase we cannot prove is not our business.
+     */
+    private fun looksLikePlaceholder(final: String, observation: String): Boolean {
+        val answer = final.trim()
+        if (answer.isEmpty()) return true
+        if (answer.lowercase() in DEGENERATE_ANSWERS) return true
+        if (answer.length > 16) return false
+        val needle = answer.lowercase().trim('.', '!', '?', '。', '！', '？', ' ', '"', '\'')
+        if (needle.isEmpty()) return true
+        return !observation.lowercase().contains(needle)
+    }
+
     private lateinit var prefs: Prefs
     private lateinit var appContext: Context
 
@@ -325,7 +349,24 @@ object AgentRuntime {
             }
 
             if (parsed.isFinal) {
-                val answer = parsed.final.orEmpty().trim()
+                var answer = parsed.final.orEmpty().trim()
+                val observation = lastObservation
+                if (observation != null && !observation.startsWith("error:") &&
+                    looksLikePlaceholder(answer, observation)
+                ) {
+                    // The model filled "final" with noise while a real tool result
+                    // sits a row above, so show what is actually known.
+                    AppLog.w(TAG, "placeholder final answer \"$answer\", using the tool result")
+                    append(
+                        ChatItem.Note(
+                            if (answer.isEmpty()) "the model gave no answer, so here is what the tool returned"
+                            else "the model answered \"$answer\" instead of a sentence, " +
+                                "so here is what the tool returned",
+                        )
+                    )
+                    answer = observation
+                    handedOver = true
+                }
                 append(ChatItem.Agent(answer.ifEmpty { "(no answer)" }))
                 if (speak || prefs.speakReplies) Speaker.speak(answer)
                 compactHistory(aggressive = false)

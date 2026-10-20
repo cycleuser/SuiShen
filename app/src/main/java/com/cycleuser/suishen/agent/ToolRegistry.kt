@@ -129,6 +129,7 @@ class ToolRegistry(prefs: Prefs) {
     companion object {
         /** name the model wrote -> name we have */
         private val ALIASES = mapOf(
+            "screen" to "ui_dump",
             "readscreen" to "ui_dump",
             "screendump" to "ui_dump",
             "dumpui" to "ui_dump",
