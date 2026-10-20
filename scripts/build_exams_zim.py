@@ -314,11 +314,31 @@ def ocr_pages(path: Path, cache: Path) -> list[str]:
     return pages
 
 
+#: The 考研政治 classification files are somebody else's keyword scraper, and they
+#: say so in the text: the path it walked, the score threshold it applied, the
+#: keywords that made it keep a question. A reader wants questions and answers,
+#: not a crawl log, so the notes are dropped on the way in.
+SCRAPER_NOTE = re.compile(r"^(来源汇总|共检出\s*\d+\s*题|命中[：:]|关键词[：:]|规则阈值)")
+SCORE_TAG = re.compile(r"（score\s*[=≥]\s*\d+）")
+
+
+def scrub_scraper_notes(lines: list[str]) -> list[str]:
+    out = []
+    for line in lines:
+        # The notes are markdown list items ("- 命中：…") and headings, so the
+        # marker has to be found after the bullet, not at column zero.
+        if SCRAPER_NOTE.match(line.strip().lstrip("#*->•· \t")):
+            continue
+        out.append(SCORE_TAG.sub("", line))
+    return out
+
+
 def lines_for(path: Path, ocr_cache: Path | None = None) -> tuple[list[str], bool]:
     """(lines, used_ocr).  Uses a text layer when there is one."""
     suffix = path.suffix.lower()
     if suffix == ".md":
-        return path.read_text(encoding="utf-8", errors="replace").split("\n"), False
+        raw = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        return scrub_scraper_notes(raw), False
     if suffix in (".docx", ".doc", ".rtf"):
         return word_lines(path), False
     pages = pdf_pages(path)

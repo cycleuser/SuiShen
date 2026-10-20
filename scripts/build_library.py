@@ -39,6 +39,11 @@ CHROME = re.compile(
 )
 
 
+#: A heading marker, as written by to_text(). It is structure rather than prose, so
+#: it is invisible to a reader and must not count toward the size of a work.
+HEADING_MARKER = re.compile(r"(?m)^#{1,6} ")
+
+
 def cut_boilerplate(text: str) -> str:
     """Removes the legal wrapper around a Gutenberg text and wiki scaffolding."""
     start = re.search(r"\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG EBOOK.*?\*\*\*", text, re.I)
@@ -82,6 +87,10 @@ def to_text(raw) -> str:
         raw = raw.tobytes()
     s = raw if isinstance(raw, str) else bytes(raw).decode("utf-8", "replace")
     s = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", " ", s)
+    # A heading is the only structure that survives losing the markup, and a reader
+    # that sets "Part I Writing" in body type hides the shape of the paper. Keep
+    # the level as a markdown marker; the app styles it and strips it for display.
+    s = re.sub(r"(?i)<h([1-6])[^>]*>", lambda m: "\n\n" + "#" * int(m.group(1)) + " ", s)
     s = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</h[1-6]>|</li>|</tr>", "\n\n", s)
     s = re.sub(r"(?s)<[^>]+>", " ", s)
     s = html.unescape(s)
@@ -104,6 +113,27 @@ def to_text(raw) -> str:
             continue
         kept.append(unwrap("\n".join(lines)))
     return "\n\n".join(kept).strip()
+
+
+#: A ZIM made by hand always carries a few pages that describe the archive instead
+#: of being content in it: a README, a 说明, the 总目录 of a multi-volume set, the
+#: 下载清单 of links the importer walked. They read like an empty shelf drawer, so
+#: they never make it into the database.
+SCAFFOLD_TITLE = re.compile(
+    r"^(readme|说明|使用说明|目录|总目录|索引|总索引|清单|下载清单|前言|序言|license|licence)$",
+    re.IGNORECASE,
+)
+SCAFFOLD_SUFFIX = re.compile(r"(总?目录|总?索引|下载清单)$")
+
+
+def is_scaffold(book: str, title: str) -> bool:
+    """True for the archive's own housekeeping pages, false for its content."""
+    bare = title.strip()
+    if bare.startswith(book):
+        bare = bare[len(book):].strip(" -—_·()（）")
+    if not bare or SCAFFOLD_TITLE.match(bare) or SCAFFOLD_SUFFIX.search(bare):
+        return True
+    return False
 
 
 def split_path(path: str):
@@ -147,6 +177,7 @@ def main() -> int:
         book = os.path.basename(path).replace(".zim", "")
         archive = Archive(path)
         added = 0
+        scaffold = 0
         for i in range(archive.all_entry_count):
             try:
                 entry = archive._get_entry_by_id(i)
@@ -158,9 +189,15 @@ def main() -> int:
             if not item.mimetype.startswith("text/html") or item.path.endswith("index.html"):
                 continue
             text = to_text(item.content)
-            if len(text) < 200:
+            # The length floor decides whether an entry is a work at all, so it has
+            # to measure the reading and not the markup: heading markers would keep
+            # a 190-character stub alive as a 200-character one.
+            if len(HEADING_MARKER.sub("", text)) < 200:
                 continue
             author, title, lang, year = split_path(item.path)
+            if is_scaffold(book, title or ""):
+                scaffold += 1
+                continue
             con.execute(
                 "INSERT INTO works(book,author,title,lang,year,path,chars,text) "
                 "VALUES(?,?,?,?,?,?,?,?)",
@@ -168,7 +205,8 @@ def main() -> int:
             )
             added += 1
         total += added
-        print(f"{book}: {added} works")
+        print(f"{book}: {added} works" + (f", {scaffold} archive pages skipped"
+                                          if scaffold else ""))
     con.execute("CREATE INDEX idx_title ON works(title)")
     con.execute("CREATE INDEX idx_author ON works(author)")
     con.commit()

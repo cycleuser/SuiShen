@@ -35,3 +35,7 @@ selftest-report.txt
 
 # Local machine paths and secrets
 .env.local
+
+# Python tooling caches
+__pycache__/
+*.pyc

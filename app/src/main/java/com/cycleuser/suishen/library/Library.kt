@@ -154,7 +154,9 @@ object Library {
         val run = mutableListOf<String>()
         var end = -1
         for (j in from until limit) {
-            val line = lines[j].trim()
+            // A heading marker is markup, not text: "## Contents" is still the
+            // heading that proves the run below it is a table of contents.
+            val line = lines[j].trim().replaceFirst(Regex("^#{1,6}\\s*"), "")
             if (line.isEmpty()) continue // blank lines are neutral, not a break
             if (line.length >= 40) {
                 end = j
@@ -278,10 +280,16 @@ object Library {
         val handle = open(context) ?: return emptyList()
         val out = mutableListOf<Work>()
         runCatching {
+            // Ordered by title inside its collection, not by author: a shelf whose
+            // author-less overview pages sort first opens on a plot-summary sheet
+            // instead of a book, and a title sort is what makes a stack of exam
+            // papers come out in year order on its own.
             val sql = if (book == null) {
-                "SELECT id, book, author, title, lang, year, chars FROM works ORDER BY author, title LIMIT ?"
+                "SELECT id, book, author, title, lang, year, chars FROM works " +
+                    "ORDER BY book, title LIMIT ?"
             } else {
-                "SELECT id, book, author, title, lang, year, chars FROM works WHERE book = ? ORDER BY author, title LIMIT ?"
+                "SELECT id, book, author, title, lang, year, chars FROM works " +
+                    "WHERE book = ? ORDER BY title LIMIT ?"
             }
             val args = if (book == null) arrayOf(limit.toString()) else arrayOf(book, limit.toString())
             handle.rawQuery(sql, args).use { c ->
