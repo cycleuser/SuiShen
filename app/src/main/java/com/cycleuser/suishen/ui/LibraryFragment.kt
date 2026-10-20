@@ -53,12 +53,6 @@ class LibraryFragment : Fragment() {
         binding.libraryList.layoutManager = LinearLayoutManager(requireContext())
         binding.libraryList.adapter = adapter
 
-        binding.librarySearch.setOnClickListener {
-            searchJob?.cancel()
-            search()
-        }
-        // Search while typing: with a few thousand titles on the shelf, hunting for
-        // "马原" should not require pressing a button after every character.
         binding.libraryInput.doAfterTextChanged {
             searchJob?.cancel()
             searchJob = viewLifecycleOwner.lifecycleScope.launch {
@@ -71,9 +65,9 @@ class LibraryFragment : Fragment() {
             search()
             true
         }
-        binding.libraryToolbar.inflateMenu(R.menu.reader_menu)
+        binding.libraryToolbar.inflateMenu(R.menu.library_menu)
         binding.libraryToolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_reader_notes) {
+            if (item.itemId == R.id.action_library_notes) {
                 startActivity(android.content.Intent(requireContext(), NotesActivity::class.java))
                 true
             } else {
@@ -96,11 +90,8 @@ class LibraryFragment : Fragment() {
                 return@launch
             }
             val (total, books) = summary
-            binding.libraryStatus.text = getString(
-                R.string.library_summary,
-                total,
-                books.joinToString(" · ") { "${it.first} ${it.second}" },
-            )
+            binding.libraryStatus.text =
+                getString(R.string.library_totals, total, books.size)
             buildChips(books)
             loadRows()
         }
@@ -162,17 +153,7 @@ class LibraryFragment : Fragment() {
                 if (recent.isNotEmpty()) {
                     rows.add(ShelfRow.Header(getString(R.string.library_continue)))
                     recent.forEach { (work, percent) ->
-                        rows.add(
-                            ShelfRow.Work(
-                                work,
-                                getString(
-                                    R.string.library_progress,
-                                    percent,
-                                    work.author,
-                                    work.title,
-                                ),
-                            )
-                        )
+                        rows.add(ShelfRow.Work(work, percent))
                     }
                 }
             }

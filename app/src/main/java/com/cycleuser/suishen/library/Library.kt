@@ -34,10 +34,11 @@ object Library {
         val year: String,
         val chars: Int,
     ) {
-        /** "托尔斯泰《战争与和平》" */
+        /** "托尔斯泰《战争与和平》". Underscore slugs get real spaces for people; the DB
+         *  text is untouched. */
         fun label(): String = buildString {
             if (author.isNotBlank()) append(author).append(' ')
-            append('《').append(title).append('》')
+            append('《').append(title.replace('_', ' ')).append('》')
             // "2013年12月大学英语六级真题" already says which year it is.
             if (year.isNotBlank() && !title.contains(year)) append(" (").append(year).append(')')
         }

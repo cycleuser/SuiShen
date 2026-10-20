@@ -171,9 +171,8 @@
     <string name="tab_library">书架</string>
     <string name="library_subtitle">名著、诺贝尔文学奖作品与历年真题</string>
     <string name="library_search_hint">书名、作者、年份、合集</string>
-    <string name="library_search">搜索</string>
     <string name="library_missing">这台手机上还没有书架。用 scripts/build_library.py 生成 library.db，再推到 files/library/library.db。</string>
-    <string name="library_summary">%1$d 部作品 · %2$s</string>
+    <string name="library_totals">%1$d 部作品 · %2$d 个合集</string>
     <string name="library_nothing">没有匹配。试试作者名或年份。</string>
     <string name="library_hits">“%2$s” 匹配 %1$d 部作品</string>
     <string name="library_ask">聊聊这本</string>
@@ -207,7 +206,8 @@
     <string name="library_continue">继续阅读</string>
     <string name="library_all">全部作品（%1$d）</string>
     <string name="library_collection">%1$s（%2$d）</string>
-    <string name="library_progress">已读 %1$d%% · %2$s《%3$s》</string>
+<string name="library_progress">已读 %1$d%%</string>
+    <string name="library_chars">%1$s 字</string>
 
     <string name="reader_bigger">放大字号</string>
     <string name="reader_smaller">缩小字号</string>
