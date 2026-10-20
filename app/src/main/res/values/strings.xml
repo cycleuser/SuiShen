@@ -23,6 +23,13 @@
     <string name="chat_empty_title">Choose a model to start</string>
     <string name="chat_empty_body">No model is installed yet. Everything runs on this phone, nothing leaves it - it just needs one model file first.</string>
     <string name="chat_open_models">Open Models</string>
+    <string name="caps_checking_tools">checking tools…</string>
+    <string name="caps_tools_report">[%1$s] tool checks</string>
+    <string name="caps_already_running">A test is already running.</string>
+    <string name="caps_log_empty">(the log is empty)</string>
+    <string name="caps_save_log_file">Save to file</string>
+    <string name="caps_log_saved">Saved %1$s</string>
+    <string name="settings_need_overlay">Grant the floating bubble permission in the Control tab first.</string>
     <string name="chat_get_picture">Add something the model can look at</string>
     <string name="chat_capture">Take a photo</string>
     <string name="chat_record_video">Record a short video</string>
@@ -173,7 +180,6 @@
     <string name="chat_mic_silence">That recording was silence.</string>
     <string name="chat_mic_nothing">Nothing was transcribed.</string>
     <string name="chat_mic_no_system">No speech recognition app available, and no on-device sensory model is installed.</string>
-    <string name="chat_image_needs_model">Install a sensory model in Models first.</string>
     <string name="chat_image_reading">Reading the picture on this phone…</string>
     <string name="chat_image_failed">Could not read that picture.</string>
     <string name="chat_image_instruction">Write down every piece of text in this image, then one short line describing what it is. No commentary, no markdown.</string>

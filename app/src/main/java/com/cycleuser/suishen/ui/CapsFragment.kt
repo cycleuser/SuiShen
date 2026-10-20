@@ -115,7 +115,7 @@ class CapsFragment : Fragment() {
             R.string.caps_runtime_desc, { Permissions.missingRuntime(requireContext()).isEmpty() }) {
             Permissions.requestRuntime(requireActivity())
         }
-        row(binding.permPolicy, R.string.caps_battery, binding.descBattery,
+        row(binding.permBattery, R.string.caps_battery, binding.descBattery,
             R.string.caps_battery_desc, { Permissions.ignoresBatteryOptimisation(requireContext()) }) {
             Permissions.openBattery(requireActivity())
         }
@@ -201,17 +201,18 @@ class CapsFragment : Fragment() {
 
     private fun runToolTest() {
         binding.selftestOutput.isVisible = true
-        binding.selftestOutput.text = "checking tools…"
+        binding.selftestOutput.text = getString(R.string.caps_checking_tools)
         viewLifecycleOwner.lifecycleScope.launch {
             val (verdict, detail) = withContext(Dispatchers.Default) { SelfTest.checkTools(prefs) }
-            binding.selftestOutput.text = "[$verdict] tool checks\n$detail"
+            binding.selftestOutput.text =
+                getString(R.string.caps_tools_report, verdict) + "\n$detail"
         }
     }
 
     /** Also invoked from `MainActivity` when started with `--ez selftest true`. */
     fun runSelfTest() {
         if (selfTestRunning) {
-            toast("a self-test is already running")
+            toast(getString(R.string.caps_already_running))
             return
         }
         selfTestRunning = true
@@ -248,7 +249,7 @@ class CapsFragment : Fragment() {
     /** Loads every GGUF in files/models in turn and reports how each one behaves. */
     fun runSurvey() {
         if (surveyRunning) {
-            toast("a model survey is already running")
+            toast(getString(R.string.caps_already_running))
             return
         }
         surveyRunning = true
@@ -278,16 +279,16 @@ class CapsFragment : Fragment() {
     }
 
     private fun showLog() {
-        val log = AppLog.asText().ifEmpty { "(the log is empty)" }
+        val log = AppLog.asText().ifEmpty { getString(R.string.caps_log_empty) }
         binding.selftestOutput.isVisible = true
         binding.selftestOutput.text = log
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.caps_show_log)
             .setMessage(log.takeLast(4000))
             .setPositiveButton(android.R.string.ok, null)
-            .setNeutralButton("Save to file") { _, _ ->
+            .setNeutralButton(R.string.caps_save_log_file) { _, _ ->
                 val file: File = AppLog.dumpTo(requireContext())
-                toast("saved ${file.name}")
+                toast(getString(R.string.caps_log_saved, file.name))
             }
             .show()
     }

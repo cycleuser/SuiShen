@@ -22,6 +22,13 @@
     <string name="chat_empty_title">先选一个模型</string>
     <string name="chat_empty_body">还没有安装模型。所有计算都在这台手机上完成，数据不离开手机 - 只需要先装一个模型文件。</string>
     <string name="chat_open_models">去模型页</string>
+    <string name="caps_checking_tools">正在检查工具…</string>
+    <string name="caps_tools_report">[%1$s] 工具检查</string>
+    <string name="caps_already_running">已有测试在运行。</string>
+    <string name="caps_log_empty">（暂无日志）</string>
+    <string name="caps_save_log_file">保存到文件</string>
+    <string name="caps_log_saved">已保存 %1$s</string>
+    <string name="settings_need_overlay">请先在「控制」页授予悬浮球权限。</string>
     <string name="chat_get_picture">添加要给模型看的内容</string>
     <string name="chat_capture">拍摄照片</string>
     <string name="chat_record_video">录一段短视频</string>
@@ -167,7 +174,6 @@
     <string name="chat_mic_silence">这段录音是静音。</string>
     <string name="chat_mic_nothing">没有识别出内容。</string>
     <string name="chat_mic_no_system">没有可用的系统语音识别，也没有安装本地感知模型。</string>
-    <string name="chat_image_needs_model">请先在“模型”里安装一个感知模型。</string>
     <string name="chat_image_reading">正在本地读图……</string>
     <string name="chat_image_failed">这张图没能读出来。</string>
     <string name="chat_image_instruction">把图中所有文字原样写出来，再用一句话说明这是什么。不要解释，不要用列表。</string>

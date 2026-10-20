@@ -105,21 +105,6 @@
                 android:textSize="12sp" />
 
             <TextView
-                android:id="@+id/permPolicy"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:paddingVertical="10dp"
-                android:textAppearance="?attr/textAppearanceTitleSmall" />
-
-            <TextView
-                android:id="@+id/descPolicy"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-
-            <TextView
                 android:id="@+id/permRuntime"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

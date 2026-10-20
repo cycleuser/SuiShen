@@ -74,6 +74,7 @@
                 android:text="@string/settings_temperature" />
 
             <com.google.android.material.slider.Slider
+                app:tickVisible="false"
                 android:id="@+id/tempSlider"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -88,6 +89,7 @@
                 android:text="@string/settings_top_k" />
 
             <com.google.android.material.slider.Slider
+                app:tickVisible="false"
                 android:id="@+id/topKSlider"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

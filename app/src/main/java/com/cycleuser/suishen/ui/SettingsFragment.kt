@@ -61,7 +61,7 @@ class SettingsFragment : Fragment() {
                 if (Permissions.canDrawOverlays(requireContext())) {
                     OverlayBubble.show(requireContext())
                 } else {
-                    toast("grant the floating bubble permission in the Control tab first")
+                    toast(getString(R.string.settings_need_overlay))
                     binding.overlaySwitch.isChecked = false
                     Permissions.openOverlay(requireActivity())
                 }
