@@ -31,7 +31,7 @@ self-test           14 passed, 0 failed, 1 warning
 Most "LLM on Android" projects are one of two things: a thin client for a cloud
 API, or an llama.cpp port that can generate text but cannot do anything with it.
 SuiShen is the second kind plus the part that makes it useful: a
-grammar-constrained tool protocol, 37 phone capabilities behind it, and the OS
+grammar-constrained tool protocol, 42 phone capabilities behind it, and the OS
 plumbing (accessibility service, foreground service, notification listener) that
 a phone assistant needs and that "just run a model" tutorials skip.
 
@@ -147,10 +147,11 @@ Settings has a button for each one and the Control tab shows which are live.
 | --- | --- |
 | **Chat** | Talk to the model. Tool calls, the model's thought and the tool's result appear inline and are expandable. The microphone and the picture button run on the phone itself once a sensory model is installed (see [Hearing and seeing](#hearing-and-seeing)). |
 | **Models** | The bundled model, the built-in catalogue, a search over ModelScope and the HF mirror, the sensory models, and any GGUF you point it at (a link, or a file already on the phone). |
+| **Shelf** | The offline reading library: six collections, 1557 works, search, reader, read-aloud and notes. See [The shelf](#the-shelf-reading-listening-notes). |
 | **Control** | Live state of the accessibility service and notification listener, the whole tool catalogue, the self-test, and the log. |
 | **Settings** | Context size, threads, sampling, agent limits, whether calls and SMS are allowed at all, memory, and the log. |
 
-There are **40 tools**: `ui_dump`, `tap`, `long_press`, `swipe`, `type_text`,
+There are **42 tools**: `ui_dump`, `tap`, `long_press`, `swipe`, `type_text`,
 `press`, `launch_app`, `app_list`, `current_app`, `open_url`, `search_web`,
 `device_info`, `set_volume`, `volume`, `set_brightness`, `set_ringer`,
 `set_torch`, `set_alarm`, `set_timer`, `clipboard_get`/`set`, `location`,
@@ -463,6 +464,14 @@ scaffolding.
   spending the remaining six steps on it. Related: every early exit from the agent
   loop now puts the interface back to idle - a version of this left "Thinking…" on
   screen with a dead send button after a stop, with nothing at all still running.
+  Names the alias table recognises are resolved instead of refused, which is what
+  the 0.8B's invented `screen` now becomes: `ui_dump`, and an actual answer.
+* **An answer has to be an answer.** Told to stop calling tools, a small model
+  sometimes replies with filler - `{"final": "final"}`, or "the answer" - while the
+  tool's real result is sitting one row above it. A short reply with nothing in
+  common with that result is treated as filler and the result is shown instead, with
+  a line saying so. Grounded rather than enumerated: filler phrases are endless, but a
+  real short answer ("80%") is nearly always a piece of what the tool returned.
 * **Reading comfort.** Text size is two menu taps and it is remembered; a thin
   progress bar shows how far into the work this screen is; the place survives
   closing the app. **Paper colour** is a menu choice with three settings - the app
@@ -535,6 +544,15 @@ now been through the survey and the self-test:
 | Qwen3.5-0.8B | yes | yes - `time_now`, `device_info`, `library_search`/`library_read` in real runs | invents tool *names* it likes the sound of ("screen"), and under the raw grammar test still writes "12:00 PM" instead of calling `time_now` |
 | LFM2.5-1.2B | yes | not run in the loop, only in the survey | nothing visible, and no reason to believe it is magic |
 | Gemma 4 E2B | yes | not run in the loop | 8.7 tokens/s means the 13 s round trip above is nearer 35 s before prefill |
+
+One more thing the measurements showed, because it is the honest shape of this: the
+same model, same phone and same question does not fail the same way twice. Asked
+"what is on my screen?", Qwen3.5-0.8B asked for a tool called `screen` on one turn;
+on another it answered with the words "the answer"; on a third it asked for
+`get_battery`, was given the tool list, and dumped the app's own window instead of
+reading the battery. In every one of those turns the pipeline was fine - the tool ran,
+the transcript said what happened - and the app has to be built for that: resolve what
+it can, refuse what it should not guess, and never show filler as if it were an answer.
 
 The self-test reports the grammar-test failure as a warning and not a failure, because
 it is a property of the weights and not of the pipeline: the same self-test runs
