@@ -13,12 +13,15 @@ import com.cycleuser.suishen.util.MemoryStore
 import com.cycleuser.suishen.util.Power
 import com.cycleuser.suishen.util.Prefs
 import com.cycleuser.suishen.util.Speaker
+import com.cycleuser.suishen.util.TranscriptStore
 import java.util.Locale
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
@@ -50,6 +53,9 @@ object AgentRuntime {
 
     private const val TAG = "agent"
     private const val MAX_OBSERVATION_CHARS = 2000
+
+    /** Rows kept on screen and on disk for one conversation. */
+    private const val MAX_TRANSCRIPT_ROWS = 240
     private const val MAX_GARBLED_RETRIES = 2
     private const val CONFIRM_TIMEOUT_MS = 60_000L
 
@@ -106,6 +112,10 @@ object AgentRuntime {
     private var confirmContinuation: CancellableContinuation<Boolean>? = null
     private var confirmCounter = 0L
 
+    /** Set by [cancel]: the turn in flight ends itself at the next safe point. */
+    @Volatile
+    private var stopWasRequested = false
+
     /** Model-facing conversation. */
     private val history = mutableListOf<ChatMessage>()
     private var systemPrompt: String = ""
@@ -122,6 +132,19 @@ object AgentRuntime {
         this.prefs = prefs
         MemoryStore.init(this.appContext)
         if (registry == null) registry = ToolRegistry(prefs)
+        // Last time the app was closed, the conversation was left behind: swipe it
+        // away and every answer that took ten seconds to generate was gone, which
+        // is what made the whole app feel like a demo. It comes back from the flash
+        // here, read off the main thread - a slow launch is worse than the rows
+        // filling in a frame later, and a first message sent before they land wins.
+        TranscriptStore.loadAsync(this.appContext) { saved ->
+            if (_items.value.isNotEmpty()) return@loadAsync  // a turn already began
+            _items.value = saved.items
+            if (history.isEmpty() && saved.history.isNotEmpty()) {
+                history += saved.history
+                conversationTools = saved.tools
+            }
+        }
     }
 
     fun refreshTools() {
@@ -133,9 +156,16 @@ object AgentRuntime {
     // -----------------------------------------------------------------------
 
     suspend fun ensureLoaded(): Result<Unit> {
-        if (engine.isLoaded) return Result.success(Unit)
-        val path = prefs.modelPath
-            ?: return Result.failure(IllegalStateException("no model selected"))
+        val selected = prefs.modelPath
+        if (engine.isLoaded && (selected == null || selected == engine.modelPath)) {
+            return Result.success(Unit)
+        }
+        val path = selected ?: return Result.failure(IllegalStateException("no model selected"))
+        // A different model was picked since the last turn. Waiting for the engine
+        // here is what makes the swap safe: nothing is generating now, the KV cache
+        // belongs to the old model anyway, and the answer about to be written
+        // should come from the model the user just chose.
+        if (engine.isLoaded) engine.unloadNow()
         _state.value = AgentState.LOADING_MODEL
         _statusLine.value = appContext.getString(R.string.chat_status_loading)
         return try {
@@ -150,6 +180,11 @@ object AgentRuntime {
             _state.value = AgentState.IDLE
             _statusLine.value = appContext.getString(R.string.chat_status_ready, seconds)
             Result.success(Unit)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            // A cancelled load is not a failed one; the caller's own cancellation
+            // says that better than an error note in the transcript.
+            _state.value = AgentState.IDLE
+            throw c
         } catch (t: Throwable) {
             AppLog.e(TAG, "model load failed", t)
             _state.value = AgentState.ERROR
@@ -157,11 +192,26 @@ object AgentRuntime {
         }
     }
 
+    /**
+     * Give the model's memory back and keep the conversation.
+     *
+     * This used to reset the conversation along with it, so picking another model -
+     * or pressing Save after editing the context size, which unloads - wiped the
+     * transcript off the screen. The gigabytes belong to the model; the questions
+     * and answers do not. The text stays where it is and the next turn replays it
+     * into whatever model is loaded by then.
+     */
     fun unload() {
-        engine.unload()
+        val freed = engine.unload()
+        if (!freed) {
+            // Something is generating. The engine cannot be freed under it, so the
+            // swap waits for the next turn, which reloads from prefs anyway.
+            AppLog.i(TAG, "model swap deferred to the next turn")
+        }
         _state.value = AgentState.IDLE
-        _statusLine.value = appContext.getString(R.string.chat_status_unloaded)
-        resetConversation()
+        _statusLine.value = appContext.getString(
+            if (freed) R.string.chat_status_unloaded else R.string.chat_status_swap_pending,
+        )
     }
 
     fun resetConversation() {
@@ -171,15 +221,26 @@ object AgentRuntime {
         engine.resetContext()
         _items.value = emptyList()
         _streaming.value = ""
+        TranscriptStore.clear(appContext)
     }
 
     fun cancel() {
         engine.cancel()
+        stopWasRequested = true
         confirmContinuation?.let {
             if (it.isActive) it.resume(false)
         }
         confirmContinuation = null
         _pendingConfirm.value = null
+        // The turn normally puts the interface back to idle when it finishes. But
+        // cancel() is also how a turn is stopped when its coroutine is already
+        // gone - a tab flip during a risky-action confirmation does exactly that -
+        // and without this the state would stay THINKING or WAITING_USER: send
+        // greyed out, Stop doing nothing, and killing the app the only way out.
+        if (_state.value != AgentState.IDLE) {
+            _state.value = AgentState.IDLE
+            _streaming.value = ""
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -230,6 +291,7 @@ object AgentRuntime {
             return
         }
         val tools = registry ?: return
+        stopWasRequested = false
         append(ChatItem.User(userText))
 
         // Obvious one-word commands skip the model entirely. A 0.8B model asked to
@@ -245,7 +307,9 @@ object AgentRuntime {
                 _state.value = AgentState.ACTING
                 val args = Args(org.json.JSONObject(fast.args as Map<*, *>))
                 val result = try {
-                    spec.execute(args)
+                    runTool(spec, args)
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
                 } catch (t: Throwable) {
                     AppLog.e(TAG, "fast command ${spec.name} threw", t)
                     "error: ${spec.name} failed (${t.javaClass.simpleName}: ${t.message})"
@@ -261,7 +325,12 @@ object AgentRuntime {
 
         ensureLoaded().onFailure { failure ->
             _state.value = AgentState.ERROR
-            append(ChatItem.Note("Could not load the model: ${failure.message}", error = true))
+            append(
+                ChatItem.Note(
+                    appContext.getString(R.string.chat_note_model_load_failed, failure.message ?: ""),
+                    error = true,
+                ),
+            )
             return
         }
 
@@ -302,16 +371,32 @@ object AgentRuntime {
                 val before = history.size
                 compactHistory(aggressive = true)
                 if (history.size == before) {
-                    append(ChatItem.Note("The conversation no longer fits in the context window. Start a new chat or raise the context size in Settings.", error = true))
+                    append(
+                        ChatItem.Note(
+                            appContext.getString(R.string.chat_note_context_full), error = true,
+                        ),
+                    )
                     break
                 }
                 history += ChatMessage("user", "(the earlier part of this conversation was trimmed to fit)")
                 step--  // the failed step does not count
                 continue
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                // A cancelled turn is not a failed one. Swallowing this made
+                // leaving the tab mid-answer look like the model had broken: the
+                // transcript got a "Generation failed:" note with nothing after
+                // the colon, because cancelling a coroutine has no message.
+                AppLog.i(TAG, "turn cancelled")
+                throw c
             } catch (t: Throwable) {
                 AppLog.e(TAG, "generation failed", t)
                 _state.value = AgentState.ERROR
-                append(ChatItem.Note("Generation failed: ${t.message}", error = true))
+                append(
+                    ChatItem.Note(
+                        appContext.getString(R.string.chat_note_generation_failed, t.message ?: ""),
+                        error = true,
+                    ),
+                )
                 break
             }
 
@@ -319,10 +404,24 @@ object AgentRuntime {
             _tokPerSecond.value = generation.tokensPerSecond
             _statusLine.value = "%.1f tok/s".format(generation.tokensPerSecond)
 
+            if (stopWasRequested) {
+                // Stop means stop. The half-written text is not a step: parsed
+                // anyway it could fire a tool call nobody asked for, and when the
+                // model had barely started it produced an error note claiming the
+                // model "produced nothing" when the truth is that you stopped it.
+                stopWasRequested = false
+                append(ChatItem.Note(appContext.getString(R.string.chat_note_stopped)))
+                break
+            }
+
             val raw = generation.text
             if (raw.isBlank()) {
                 _state.value = AgentState.ERROR
-                append(ChatItem.Note("The model produced nothing (cancelled?).", error = true))
+                append(
+                    ChatItem.Note(
+                        appContext.getString(R.string.chat_note_empty), error = true,
+                    ),
+                )
                 break
             }
 
@@ -332,7 +431,12 @@ object AgentRuntime {
             if (parsed == null) {
                 garbled++
                 if (garbled > MAX_GARBLED_RETRIES) {
-                    append(ChatItem.Note("The model did not produce a usable step. Raw output: ${raw.take(300)}", error = true))
+                    append(
+                    ChatItem.Note(
+                        appContext.getString(R.string.chat_note_unusable_step, raw.take(300)),
+                        error = true,
+                    ),
+                )
                     break
                 }
                 history += ChatMessage(
@@ -359,16 +463,20 @@ object AgentRuntime {
                     AppLog.w(TAG, "placeholder final answer \"$answer\", using the tool result")
                     append(
                         ChatItem.Note(
-                            if (answer.isEmpty()) "the model gave no answer, so here is what the tool returned"
-                            else "the model answered \"$answer\" instead of a sentence, " +
-                                "so here is what the tool returned",
+                            if (answer.isEmpty()) {
+                                appContext.getString(R.string.chat_note_no_answer_used_tool)
+                            } else {
+                                appContext.getString(
+                                    R.string.chat_note_placeholder_answer, answer,
+                                )
+                            },
                         )
                     )
                     answer = observation
                     handedOver = true
                 }
                 append(ChatItem.Agent(answer.ifEmpty { "(no answer)" }))
-                if (speak || prefs.speakReplies) Speaker.speak(answer)
+                if (speak || prefs.speakReplies) Speaker.speak(appContext, answer)
                 compactHistory(aggressive = false)
                 _state.value = AgentState.IDLE
                 _statusLine.value = appContext.getString(R.string.chat_status_steps, step)
@@ -386,8 +494,9 @@ object AgentRuntime {
                     AppLog.w(TAG, "giving up on unknown tool \"$toolName\"")
                     append(
                         ChatItem.Note(
-                            "stopped: the model keeps asking for \"$toolName\", which is not one of " +
-                                "its tools. Ask again, or load a larger model.",
+                            appContext.getString(
+                                R.string.chat_note_unknown_tool_stopped, toolName,
+                            ),
                             error = true,
                         )
                     )
@@ -399,7 +508,12 @@ object AgentRuntime {
                     "user",
                     "Observation: there is no tool called \"$toolName\". Available tools: $names",
                 )
-                append(ChatItem.Note("model asked for an unknown tool \"$toolName\"", error = true))
+                append(
+                    ChatItem.Note(
+                        appContext.getString(R.string.chat_note_unknown_tool, toolName),
+                        error = true,
+                    ),
+                )
                 continue
             }
 
@@ -414,20 +528,30 @@ object AgentRuntime {
                     // so show it and say where it came from.
                     val last = lastObservation
                     if (!last.isNullOrBlank() && !last.startsWith("error:")) {
-                        append(ChatItem.Note("the model kept calling ${spec.name}, so here is what it returned"))
+                        append(
+                            ChatItem.Note(
+                                appContext.getString(R.string.chat_note_repeat_used, spec.name),
+                            ),
+                        )
                         append(ChatItem.Agent(last))
                         handedOver = true
                     } else {
                         append(
                             ChatItem.Note(
-                                "stopped repeating ${spec.name}; nothing new came back",
+                                appContext.getString(
+                                    R.string.chat_note_repeat_stopped, spec.name,
+                                ),
                                 error = true,
                             )
                         )
                     }
                     break
                 }
-                append(ChatItem.Note("the model asked for ${spec.name} twice; nudging it to answer"))
+                append(
+                    ChatItem.Note(
+                        appContext.getString(R.string.chat_note_nudge, spec.name),
+                    ),
+                )
                 history += ChatMessage(
                     "user",
                     "You already called ${spec.name} and have its result above. " +
@@ -444,7 +568,9 @@ object AgentRuntime {
                 "error: the user declined this action"
             } else {
                 try {
-                    spec.execute(parsed.args)
+                    runTool(spec, parsed.args)
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
                 } catch (t: Throwable) {
                     AppLog.e(TAG, "tool ${spec.name} threw", t)
                     "error: ${spec.name} failed (${t.javaClass.simpleName}: ${t.message})"
@@ -466,8 +592,7 @@ object AgentRuntime {
             if (step >= maxSteps) {
                 append(
                     ChatItem.Note(
-                        "Stopped after $maxSteps steps without a final answer. " +
-                            "Raise the step limit in Settings or rephrase the request.",
+                        appContext.getString(R.string.chat_note_step_limit, maxSteps),
                     )
                 )
             }
@@ -629,8 +754,31 @@ object AgentRuntime {
     private fun renderedLength(): Int = history.sumOf { it.content.length + 16 }
 
     private fun append(item: ChatItem) {
-        _items.value = _items.value + item
+        val all = _items.value + item
+        // The transcript is kept for the whole process now, so it needs a ceiling:
+        // a long session of screen reads carries rows of two thousand characters
+        // each, and rebuilding a list of thousands of them for every new row turns
+        // appending into the slowest thing on the screen. Old rows fall off the
+        // top, which is what the model has been doing with its own history all
+        // along.
+        _items.value = if (all.size > MAX_TRANSCRIPT_ROWS) all.takeLast(MAX_TRANSCRIPT_ROWS) else all
+        TranscriptStore.scheduleSave(
+            appContext, _items.value, history, systemPrompt, conversationTools,
+        )
     }
+
+    /**
+     * Run one tool away from the main thread.
+     *
+     * A turn is started from a fragment, so left alone every tool would run on the
+     * UI thread: `library_find` reads a multi-megabyte book and lowercases it, the
+     * screen tools walk the accessibility tree, a picture read waits on a camera
+     * app. Those take seconds, and seconds on the main thread are an "app is not
+     * responding" dialog rather than a slow answer. What a tool truly needs on the
+     * main thread - the accessibility node calls - hops there itself.
+     */
+    private suspend fun runTool(spec: ToolSpec, args: Args): String =
+        withContext(Dispatchers.IO) { spec.execute(args) }
 
     fun clearTranscript() {
         _items.value = emptyList()

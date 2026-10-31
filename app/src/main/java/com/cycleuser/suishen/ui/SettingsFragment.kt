@@ -112,6 +112,8 @@ class SettingsFragment : Fragment() {
             append(getString(R.string.settings_about_body, BuildConfig.VERSION_NAME)).append("\n\n")
             append("applicationId: ").append(BuildConfig.APPLICATION_ID).append('\n')
             append("build: ").append(BuildConfig.BUILD_TYPE).append('\n')
+            append("built: ").append(BuildConfig.BUILD_TIME).append('\n')
+            append("commit: ").append(BuildConfig.GIT_COMMIT).append('\n')
             append("native: libsuishen_llm.so ").append(
                 if (com.cycleuser.suishen.llm.LlamaNative.loaded) "loaded" else "MISSING"
             ).append('\n')
@@ -129,8 +131,33 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun renderNightValue() {
-        binding.nightValue.text = getString(
+    /**
+     * Pick up what another tab changed while this one was out of sight.
+     *
+     * Tabs are hidden now rather than destroyed, so this fragment is built once
+     * and lives for the whole session: a switch flipped elsewhere - the voice
+     * turned off by a spoken command, the service stopped from the tray - stayed
+     * drawn the old way here, and saving wrote the stale value back.
+     *
+     * Only the switches are re-read. The numbers in the boxes are left exactly as
+     * typed, so coming back from a detour does not quietly undo a half-saved
+     * setting.
+     */
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (hidden || !isAdded) return
+        binding.grammarSwitch.isChecked = prefs.useGrammar
+        binding.showToolsSwitch.isChecked = prefs.showToolCalls
+        binding.confirmSwitch.isChecked = prefs.confirmRisky
+        binding.commSwitch.isChecked = prefs.allowCommTools
+        binding.ttsSwitch.isChecked = prefs.speakReplies
+        binding.overlaySwitch.isChecked = prefs.overlayEnabled
+        binding.serviceSwitch.isChecked = prefs.keepServiceRunning
+        binding.verboseSwitch.isChecked = prefs.verboseLog
+        renderNightValue()
+    }
+
+    private fun renderNightValue() {        binding.nightValue.text = getString(
             when (prefs.appNightMode) {
                 1 -> R.string.settings_night_light
                 2 -> R.string.settings_night_dark

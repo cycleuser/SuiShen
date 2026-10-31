@@ -194,6 +194,14 @@ class ModelsFragment : Fragment() {
         }
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        // Tabs are hidden now rather than destroyed, so nothing rebuilds the view
+        // when you come back: what changed while the tab was out of sight (a
+        // download finishing, a model removed elsewhere) has to be picked up here.
+        if (!hidden && isAdded) refresh()
+    }
+
     private fun refresh() {
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -226,20 +234,31 @@ class ModelsFragment : Fragment() {
 
     private fun prepareBundled() {
         val context = requireContext()
-        binding.bundledProgress.isVisible = true
-        binding.bundledHint.isVisible = true
+        val progress = binding.bundledProgress
+        val hint = binding.bundledHint
+        progress.isVisible = true
+        hint.isVisible = true
         viewLifecycleOwner.lifecycleScope.launch {
-            val path = ModelManager.provisionBundled(context) { done, total ->
-                binding.bundledProgress.isIndeterminate = total <= 0
-                if (total > 0) {
-                    val percent = ((done * 100) / total).toInt().coerceIn(0, 100)
-                    binding.bundledProgress.setProgressCompat(percent, true)
-                    binding.bundledHint.text =
-                        getString(R.string.models_unpacking, percent)
+            // Unpacking is a copy of a couple of hundred megabytes out of the APK.
+            // Run on the calling thread it is a multi-second freeze behind the
+            // progress bar - and this is the very first launch, the worst possible
+            // moment to look dead. The bar has to be painted from the main thread,
+            // so each tick is posted back rather than touched from here.
+            val path = withContext(Dispatchers.IO) {
+                ModelManager.provisionBundled(context) { done, total ->
+                    progress.post {
+                        if (!isAdded) return@post
+                        progress.isIndeterminate = total <= 0
+                        if (total > 0) {
+                            val percent = ((done * 100) / total).toInt().coerceIn(0, 100)
+                            progress.setProgressCompat(percent, true)
+                            hint.text = getString(R.string.models_unpacking, percent)
+                        }
+                    }
                 }
             }
-            binding.bundledProgress.isVisible = false
-            binding.bundledHint.isVisible = false
+            progress.isVisible = false
+            hint.isVisible = false
             if (path != null) {
                 prefs.modelPath = path
                 toast(getString(R.string.models_bundled_ready))

@@ -106,6 +106,14 @@
     <string name="service_title">SuiShen 正在运行</string>
     <string name="service_text">本机模型已就绪</string>
     <string name="service_stop">停止</string>
+    <!-- 朗读离开阅读页也不会停，这是唯一的回程：通知、锁屏、耳机都按这四颗键。 -->
+    <string name="narration_channel_name">正在朗读</string>
+    <string name="narration_channel_description">正在朗读的书目与播放控制</string>
+    <string name="narration_play">播放</string>
+    <string name="narration_pause">暂停</string>
+    <string name="narration_previous">上一句</string>
+    <string name="narration_next">下一句</string>
+    <string name="narration_stop">停止朗读</string>
 
     <string name="bubble_hint">问 SuiShen</string>
 
@@ -280,6 +288,24 @@
     <string name="chat_status_unloaded">模型已卸载</string>
     <string name="chat_status_steps">用了 %1$d 步</string>
     <string name="chat_status_stopped">已停止</string>
+    <!-- 运行时在对话里对自己的说明：这是智能体唯一以自己口吻写的行，属于用户可见文案。 -->
+    <string name="chat_note_model_load_failed">模型加载失败：%1$s</string>
+    <string name="chat_note_context_full">对话已超出上下文窗口。请新开对话，或在设置里把上下文调大。</string>
+    <string name="chat_note_generation_failed">生成失败：%1$s</string>
+    <string name="chat_note_empty">模型没有输出任何内容（可能已被取消）。</string>
+    <string name="chat_note_unusable_step">模型没有给出可用的一步。原始输出：%1$s</string>
+    <string name="chat_note_stopped">已停止。</string>
+    <string name="chat_note_no_answer_used_tool">模型没有作答，这里给出工具返回的内容</string>
+    <string name="chat_note_placeholder_answer">模型没有正常作答（答了「%1$s」），这里给出工具返回的内容</string>
+    <string name="chat_note_unknown_tool">模型请求了未知工具「%1$s」</string>
+    <string name="chat_note_unknown_tool_stopped">已停止：模型一直请求「%1$s」，它并不在工具列表里。换个说法，或换更大的模型。</string>
+    <string name="chat_note_repeat_used">模型反复调用 %1$s，这里给出它返回的内容</string>
+    <string name="chat_note_repeat_stopped">已停止重复调用 %1$s；没有新结果</string>
+    <string name="chat_note_nudge">模型两次请求 %1$s，正在提醒它直接作答</string>
+    <string name="chat_note_step_limit">已进行 %1$d 步仍没有最终答案。可在设置里调大步数上限，或换个说法。</string>
+    <string name="chat_status_swap_pending">切换将在当前回答结束后生效</string>
+    <string name="library_ask_template">讲讲%1$s的主要内容</string>
+    <string name="reader_loading">正在打开这本书…</string>
 </resources>
 
 

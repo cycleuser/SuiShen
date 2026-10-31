@@ -16,8 +16,10 @@ object Speaker {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pending: String? = null
+    private var appContext: Context? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (tts != null) return
         tts = TextToSpeech(context.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
@@ -30,6 +32,20 @@ object Speaker {
                 AppLog.w("tts", "text-to-speech engine unavailable")
             }
         }
+    }
+
+    /**
+     * Speak, starting the engine first if nothing has yet.
+     *
+     * Talking back used to depend on the phone already having been asked to talk
+     * when the app started: the engine was only built at startup when the setting
+     * had been left on before, so the first spoken answer of a session - and
+     * every answer sent with the voice flag from the microphone - was swallowed
+     * without a word about it.
+     */
+    fun speak(context: Context, text: String) {
+        if (tts == null) init(context)
+        speak(text)
     }
 
     fun speak(text: String) {

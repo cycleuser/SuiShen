@@ -252,15 +252,26 @@ object SenseEngine {
         }
     }
 
-    /** Gives the memory back. Safe to call when nothing is loaded. */
-    fun unload() {
-        if (handle == 0L) return
-        val h = handle
-        handle = 0L
-        paths = null
-        info = Info(audio = false, vision = false, sampleRate = 16000)
-        runCatching { SenseNative.nativeSenseFree(h) }
+    /**
+     * Gives the memory back. Safe to call when nothing is loaded.
+     *
+     * Declines, and says so, while a transcription or a picture read is running:
+     * these handles are gigabytes, and freeing one under a decode is a crash in
+     * native code rather than an exception the app could show. Swapping the
+     * hearing and seeing pair then happens when the current read finishes.
+     */
+    fun unload(): Boolean {
+        if (!mutex.tryLock()) {
+            AppLog.i(TAG, "unload declined: a read is running")
+            return false
+        }
+        try {
+            closeLocked()
+        } finally {
+            mutex.unlock()
+        }
         AppLog.i(TAG, "unloaded")
+        return true
     }
 
     private fun closeLocked() {
@@ -268,6 +279,7 @@ object SenseEngine {
         val h = handle
         handle = 0L
         paths = null
+        info = Info(audio = false, vision = false, sampleRate = 16000)
         runCatching { SenseNative.nativeSenseFree(h) }
     }
 

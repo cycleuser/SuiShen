@@ -52,10 +52,34 @@ unlock() {
   fi
   # Digits only: `input text` mangles % and non-ASCII, which is why this script
   # will not type a passphrase, only a numeric PIN.
-  "${adb}" shell input text "${pin}" >/dev/null 2>&1
-  sleep 1
-  "${adb}" shell input keyevent KEYCODE_ENTER >/dev/null 2>&1
-  sleep 1
+  #
+  # The keypad is behind an upward swipe on a phone like this one: waking it and
+  # even `wm dismiss-keyguard` leave the alternate bouncer showing, where typed
+  # digits land nowhere and the script used to report a perfectly good PIN as
+  # wrong. So: swipe up, type, and give it a second attempt - a lock that survives
+  # the first pass is usually a slow keypad, not a wrong code. Two failures then
+  # really do mean the pin in local.properties is not the one on the phone.
+  local size width height attempt
+  size="$("${adb}" shell wm size 2>/dev/null | tail -n1 | grep -oE '[0-9]+x[0-9]+' || true)"
+  width="${size%x*}"; height="${size#*x}"
+  [[ "${width}" =~ ^[0-9]+$ ]] || width=1080
+  [[ "${height}" =~ ^[0-9]+$ ]] || height=2400
+
+  for attempt in 1 2; do
+    "${adb}" shell input swipe "$((width / 2))" "$((height * 9 / 10))" \
+      "$((width / 2))" "$((height * 3 / 10))" 250 >/dev/null 2>&1 || true
+    sleep 1
+    "${adb}" shell input text "${pin}" >/dev/null 2>&1
+    sleep 1
+    "${adb}" shell input keyevent KEYCODE_ENTER >/dev/null 2>&1
+    sleep 1
+
+    focus="$("${adb}" shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)"
+    case "${focus}" in
+      *Bouncer*|*Keyguard*) ;;
+      *) return 0 ;;
+    esac
+  done
 
   focus="$("${adb}" shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)"
   case "${focus}" in

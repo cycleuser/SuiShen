@@ -109,36 +109,69 @@ class MainActivity : AppCompatActivity() {
      */
     fun askFromLibrary(label: String) {
         show(R.id.nav_chat)
-        (fragments[R.id.nav_chat] as? ChatFragment)?.prefill("讲讲 $label 的主要内容")
+        (fragments[R.id.nav_chat] as? ChatFragment)?.prefill(
+            getString(R.string.library_ask_template, label),
+        )
     }
 
-    /** The fragment instance for a tab, created on first use and kept. */
-    private fun ensure(itemId: Int): Fragment = fragments.getOrPut(itemId) {
-        when (itemId) {
-            R.id.nav_models -> ModelsFragment()
-            R.id.nav_library -> LibraryFragment()
-            R.id.nav_caps -> CapsFragment()
-            R.id.nav_settings -> SettingsFragment()
-            else -> ChatFragment()
+    /**
+     * The fragment instance for a tab, created on first use and kept.
+     *
+     * After a recreation (a night-mode flip, a process death) the FragmentManager
+     * already holds its own restored copies. Adopting those, instead of building a
+     * second set that never reaches the screen, is what keeps a hand-off - a
+     * question from the shelf, a shared picture - from being handed to a fragment
+     * nobody added, where it would be silently dropped.
+     */
+    private fun ensure(itemId: Int): Fragment {
+        fragments[itemId]?.let { return it }
+        supportFragmentManager.findFragmentByTag("tab-$itemId")?.let { restored ->
+            fragments[itemId] = restored
+            return restored
+        }
+        return fragments.getOrPut(itemId) {
+            when (itemId) {
+                R.id.nav_models -> ModelsFragment()
+                R.id.nav_library -> LibraryFragment()
+                R.id.nav_caps -> CapsFragment()
+                R.id.nav_settings -> SettingsFragment()
+                else -> ChatFragment()
+            }
         }
     }
 
+    /**
+     * Show one tab by hiding the others, never by replace().
+     *
+     * replace() removes the outgoing fragment, and a removed fragment runs
+     * onDestroy - while this activity keeps the instance and adds it back later.
+     * That combination silently killed whatever a tab was holding. The listening
+     * and picture-reading scope was cancelled on the very first tab switch, so
+     * after one visit to another tab the mic recorded into nothing and the
+     * picture button did nothing at all; a download that finished while you were
+     * reading called back into a dead view; a long copy stayed half-finished; the
+     * half-typed message was gone. Hiding keeps the view alive, so all of that
+     * keeps working, and a tab shows what it showed when you left it.
+     *
+     * The price is that a hidden tab is not paused, so every tab refreshes again
+     * in onHiddenChanged - which it needed anyway to catch what changed while it
+     * was out of sight.
+     */
     private fun show(itemId: Int): Boolean {
-        val tag = "tab-$itemId"
         val fragment = ensure(itemId)
-        val alreadyAdded = fragment.isAdded
 
         if (binding.bottomNav.selectedItemId != itemId) {
             navigating = true
             binding.bottomNav.selectedItemId = itemId
             navigating = false
         }
-        if (!alreadyAdded) {
-            supportFragmentManager.beginTransaction()
-                .setReorderingAllowed(true)
-                .replace(R.id.container, fragment, tag)
-                .commit()
+        val transaction = supportFragmentManager.beginTransaction().setReorderingAllowed(true)
+        fragments.values.forEach { other ->
+            if (other !== fragment && other.isAdded) transaction.hide(other)
         }
+        if (fragment.isAdded) transaction.show(fragment)
+        else transaction.add(R.id.container, fragment, "tab-$itemId")
+        transaction.commit()
         return true
     }
 

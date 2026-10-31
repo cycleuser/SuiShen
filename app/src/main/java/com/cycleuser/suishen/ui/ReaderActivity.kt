@@ -14,6 +14,8 @@ import com.cycleuser.suishen.R
 import com.cycleuser.suishen.databinding.ActivityReaderBinding
 import com.cycleuser.suishen.library.Library
 import com.cycleuser.suishen.library.Notes
+import com.cycleuser.suishen.service.NarrationService
+import com.cycleuser.suishen.util.Narration
 import com.cycleuser.suishen.util.ReaderTts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +59,63 @@ class ReaderActivity : AppCompatActivity() {
     /** The sentence the pill is currently attached to. */
     private var selectedQuote = ""
 
+    /** Which chunk the engine is on, so a skip can count from it. */
+    private var spokenIndex = 0
+
+    /**
+     * Whether there is a reading in progress, paused included.
+     *
+     * Paused is still "in progress": the notification stays up with a play button
+     * on it, because a pause taken in a corridor is meant to be resumed an hour
+     * later without hunting for the book again.
+     */
+    private var narrationOpen = false
+
+    /**
+     * The page, seen from the notification, the lock screen and a headset.
+     *
+     * Every button out there does the same thing its twin on the page does, so
+     * the highlight, the scroll and the progress line follow a press made in the
+     * tray as closely as they follow a thumb.
+     */
+    private val narrationControl = object : Narration.Control {
+        override val open: Boolean get() = narrationOpen
+        override val playing: Boolean get() = reader?.isSpeaking == true
+        override val title: String
+            get() = work?.label()?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
+        override val line: String
+            get() = reader?.chunk(spokenIndex)?.text?.trim()?.take(180).orEmpty()
+
+        override fun toggle() {
+            val r = reader ?: return
+            if (r.isSpeaking) {
+                r.pause()
+                reflectPlayState(playing = false)
+            } else {
+                r.resume()
+                reflectPlayState(playing = true)
+            }
+        }
+
+        override fun skip(delta: Int) {
+            val r = reader ?: return
+            val target = (spokenIndex + delta).coerceAtLeast(0)
+            if (r.chunk(target) == null) return
+            if (r.isSpeaking) r.start(target) else r.seek(target)
+            spokenIndex = target
+            r.chunk(target)?.let { highlight(it.start, it.end) }
+            Narration.update()
+        }
+
+        override fun close() {
+            reader?.pause()
+            narrationOpen = false
+            reflectPlayState(playing = false)
+            clearHighlight()
+            hidePill()
+        }
+    }
+
     /**
      * A stored work marks its headings with markdown ("## Part I Writing"). That
      * is structure, not prose: the marker is stripped before anything measures
@@ -66,24 +125,32 @@ class ReaderActivity : AppCompatActivity() {
      */
     private val headingRanges = mutableListOf<IntRange>()
 
-    /** Fills [body] with the stored text minus its heading markers. */
-    private fun install(text: String) {
+    /**
+     * Take the markdown heading marks out of a whole book and remember where the
+     * headings ended up.
+     *
+     * A pass over every character of the text - half a million in a long one -
+     * so it runs off the main thread. On it this was the freeze between tapping a
+     * book and seeing a page.
+     */
+    private fun stripHeadings(text: String): Pair<String, MutableList<IntRange>> {
         val out = StringBuilder(text.length)
-        headingRanges.clear()
+        val headings = mutableListOf<IntRange>()
         val lines = text.split("\n")
         for ((index, line) in lines.withIndex()) {
             val marker = HEADING_MARK.find(line)
             if (marker != null) {
                 val start = out.length
                 out.append(line.removeRange(marker.range))
-                if (out.length > start) headingRanges.add(start until out.length)
+                if (out.length > start) headings.add(start until out.length)
             } else {
                 out.append(line)
             }
             if (index != lines.lastIndex) out.append('\n')
         }
-        body = out.toString()
+        return out.toString() to headings
     }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,6 +189,13 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
+            // Opening a book means reading it out of the database, making a pass
+            // over every character of it for the headings, and splitting all of it
+            // again into sentences for reading aloud. On the main thread that was a
+            // multi-second freeze on the very screen that is supposed to be calm,
+            // so every one of those passes now runs away from it, and the status
+            // line says what is happening while it does.
+            binding.readerStatus.setText(R.string.reader_loading)
             val pair = withContext(Dispatchers.IO) { Library.text(this@ReaderActivity, id) }
             if (pair == null) {
                 binding.readerStatus.text = getString(R.string.reader_missing)
@@ -129,7 +203,10 @@ class ReaderActivity : AppCompatActivity() {
             }
             val (w, text) = pair
             work = w
-            install(text)
+            val (cleaned, headings) = withContext(Dispatchers.IO) { stripHeadings(text) }
+            body = cleaned
+            headingRanges.clear()
+            headingRanges.addAll(headings)
             binding.readerToolbar.title = w.label()
             binding.readerStatus.text = getString(R.string.reader_status, w.book, body.length)
             savedOffset = withContext(Dispatchers.IO) { Notes.progress(this@ReaderActivity, w.id) }
@@ -138,22 +215,20 @@ class ReaderActivity : AppCompatActivity() {
             // offset, so the line that was on screen when the book closed is the
             // first line when it opens again.
             showWindow(savedOffset)
+            val plan = withContext(Dispatchers.IO) { ReaderTts.split(body) }
             reader = ReaderTts(
                 context = this@ReaderActivity,
                 onChunk = { index -> onChunk(index) },
                 onFinished = {
                     runOnUiThread {
-                        binding.readerToolbar.menu.findItem(R.id.action_reader_play)
-                            ?.setIcon(R.drawable.ic_play)
-                        binding.pillRead.apply {
-                            setImageResource(R.drawable.ic_speaker)
-                            contentDescription = getString(R.string.reader_read_aloud)
-                        }
+                        narrationOpen = false
+                        Narration.detach(this@ReaderActivity)
+                        reflectPlayState(playing = false)
                         clearHighlight()
                         setJustified(true)
                     }
                 },
-            ).also { it.setText(body) }
+            ).also { it.setChunks(plan) }
         }
 
         installSelectionActions()
@@ -167,12 +242,21 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        persistPosition()
-        reader?.pause()
+        // Whatever the reader was doing, this is the last moment it is certain to
+        // get: the position is written now rather than on the debounce.
+        positionSaver.removeCallbacksAndMessages(null)
+        persistPosition(now = true)
+        // And deliberately no pause here. A book being read out loud keeps being
+        // read when the screen goes to another app or into a pocket: the
+        // notification that came up with it is how it is stopped, and keeping the
+        // page silent the moment it is out of sight is what that notification is
+        // for. The engine itself is shut down in onDestroy, so nothing is left
+        // speaking with nowhere to go.
         super.onPause()
     }
 
     override fun onDestroy() {
+        Narration.detach(this)
         reader?.shutdown()
         reader = null
         super.onDestroy()
@@ -429,26 +513,27 @@ class ReaderActivity : AppCompatActivity() {
         val r = reader
         com.cycleuser.suishen.util.AppLog.i("reader", "toggleSpeech reader=${r != null} speaking=${r?.isSpeaking}")
         if (r == null) return
-        val item = binding.readerToolbar.menu.findItem(R.id.action_reader_play)
         if (r.isSpeaking) {
             r.pause()
-            item?.setIcon(R.drawable.ic_play)
-            setJustified(true)
+            reflectPlayState(playing = false)
             return
         }
         setJustified(false)
+        openNarration()
         r.prepare(this) { ok, timedOut ->
             com.cycleuser.suishen.util.AppLog.i("reader", "tts ready=$ok timedOut=$timedOut")
             if (!ok) {
                 val message =
                     if (timedOut) R.string.reader_tts_stuck else R.string.reader_no_tts
                 android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+                narrationOpen = false
+                Narration.detach(this)
                 setJustified(true)
                 return@prepare
             }
-            val from = chunkAt(visibleOffset())
-            r.start(from)
-            item?.setIcon(R.drawable.ic_pause)
+            spokenIndex = chunkAt(visibleOffset())
+            r.start(spokenIndex)
+            reflectPlayState(playing = true)
             showPill("")
         }
     }
@@ -469,6 +554,8 @@ class ReaderActivity : AppCompatActivity() {
     private fun onChunk(index: Int) {
         runOnUiThread {
             val chunk = reader?.chunk(index) ?: return@runOnUiThread
+            spokenIndex = index
+            Narration.update()
             highlightFrom = chunk.start
             highlightTo = chunk.end
             highlight(chunk.start, chunk.end)
@@ -503,15 +590,38 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
-    private fun persistPosition() {
+    /** The beat after the finger stops, when the position actually gets written. */
+    private val positionSaver = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * Remember where in the book the reader is.
+     *
+     * This used to write to SQLite, synchronously, on every scroll event: moving
+     * through a book stuttered for the sake of a number nobody looks at until the
+     * book closes. The position is now kept in memory while the finger moves and
+     * written a beat after it stops. Leaving the screen writes immediately, so a
+     * place is never lost.
+     */
+    private fun persistPosition(now: Boolean = false) {
         val w = work ?: return
         val y = binding.readerScroll.scrollY
         val layout = binding.readerText.layout ?: return
         val line = layout.getLineForVertical(y)
         val offset = (windowStart + layout.getLineStart(line)).coerceAtMost(body.length)
-        if (offset != savedOffset) {
-            savedOffset = offset
-            Notes.saveProgress(this, w.id, offset)
+        if (offset == savedOffset) return
+        savedOffset = offset
+        val id = w.id
+        positionSaver.removeCallbacksAndMessages(null)
+        if (now) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                Notes.saveProgress(this@ReaderActivity, id, offset)
+            }
+        } else {
+            positionSaver.postDelayed({
+                lifecycleScope.launch(Dispatchers.IO) {
+                    Notes.saveProgress(this@ReaderActivity, id, savedOffset)
+                }
+            }, 800)
         }
     }
 
@@ -730,6 +840,46 @@ class ReaderActivity : AppCompatActivity() {
         binding.readerText.justificationMode = mode
     }
 
+    /**
+     * Say out loud - on the pill, in the toolbar and in the notification - whether
+     * the book is speaking.
+     *
+     * The three of them used to be updated one at a time at each call site, and a
+     * call site that forgot one left a play arrow on a page that was reading, or
+     * a pause on a silent one. There is one place to get it right now.
+     */
+    private fun reflectPlayState(playing: Boolean) {
+        binding.pillRead.apply {
+            setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_speaker)
+            contentDescription = getString(
+                if (playing) R.string.reader_pill_pause else R.string.reader_read_aloud,
+            )
+            isEnabled = true
+            alpha = 1f
+        }
+        binding.readerToolbar.menu.findItem(R.id.action_reader_play)
+            ?.setIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        // Justified text is what made a spoken chunk cost a whole second to draw,
+        // so the page is left-aligned for as long as the speaker is on.
+        setJustified(!playing)
+        Narration.update()
+    }
+
+    /**
+     * Bring up the transport: the notification with its buttons, and the media
+     * session a headset and the lock screen press through.
+     *
+     * Started here rather than at the first word, because a book that is binding
+     * to a cold voice engine is already a reading in progress, and the pill shows
+     * it greyed and waiting.
+     */
+    private fun openNarration() {
+        narrationOpen = true
+        Narration.attach(narrationControl)
+        runCatching { NarrationService.start(this) }
+            .onFailure { com.cycleuser.suishen.util.AppLog.w("reader", "no notification: ${it.message}") }
+    }
+
     /** Reads from the selected sentence in book order.
      *
      * Speaking the quote as an island desynchronises the character indexes from
@@ -740,15 +890,7 @@ class ReaderActivity : AppCompatActivity() {
         reader?.let { r ->
             if (r.isSpeaking) {
                 r.pause()
-                binding.pillRead.apply {
-                    setImageResource(R.drawable.ic_speaker)
-                    contentDescription = getString(R.string.reader_read_aloud)
-                    isEnabled = true
-                    alpha = 1f
-                }
-                binding.readerToolbar.menu.findItem(R.id.action_reader_play)
-                    ?.setIcon(R.drawable.ic_play)
-                setJustified(true)
+                reflectPlayState(playing = false)
                 return
             }
             // Binding to the voice engine can take tens of seconds on a cold
@@ -757,31 +899,24 @@ class ReaderActivity : AppCompatActivity() {
             // the once-only re-layout is long over.
             setJustified(false)
             showPill("")
+            openNarration()
             binding.pillRead.apply {
                 isEnabled = false
                 alpha = 0.4f
             }
             r.prepare(this) { ok, timedOut ->
                 if (ok) {
-                    r.start(chunkAt(lastSelectionStart))
-                    binding.pillRead.apply {
-                        setImageResource(R.drawable.ic_pause)
-                        contentDescription = getString(R.string.reader_pill_pause)
-                        isEnabled = true
-                        alpha = 1f
-                    }
-                    binding.readerToolbar.menu.findItem(R.id.action_reader_play)
-                        ?.setIcon(R.drawable.ic_pause)
+                    spokenIndex = chunkAt(lastSelectionStart)
+                    r.start(spokenIndex)
+                    reflectPlayState(playing = true)
                 } else {
                     val message =
                         if (timedOut) R.string.reader_tts_stuck else R.string.reader_no_tts
                     android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
-                    binding.pillRead.apply {
-                        setImageResource(R.drawable.ic_speaker)
-                        contentDescription = getString(R.string.reader_read_aloud)
-                        isEnabled = true
-                        alpha = 1f
-                    }
+                    // Nothing is being read, so nothing belongs in the tray.
+                    narrationOpen = false
+                    Narration.detach(this)
+                    reflectPlayState(playing = false)
                 }
             }
         }

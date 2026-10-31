@@ -135,6 +135,18 @@ class CapsFragment : Fragment() {
         refreshStatus()
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        // A hidden tab is not paused and coming back does not run onResume, so the
+        // permission rows - the whole point of this screen - are re-read here.
+        // A grant usually happens by leaving for the system settings and coming
+        // back, and that lands on whichever tab was last open.
+        if (!hidden && isAdded) {
+            refreshRows()
+            refreshStatus()
+        }
+    }
+
     private fun row(
         view: TextView,
         label: Int,
@@ -202,10 +214,11 @@ class CapsFragment : Fragment() {
     private fun runToolTest() {
         binding.selftestOutput.isVisible = true
         binding.selftestOutput.text = getString(R.string.caps_checking_tools)
+        val output = binding.selftestOutput
         viewLifecycleOwner.lifecycleScope.launch {
             val (verdict, detail) = withContext(Dispatchers.Default) { SelfTest.checkTools(prefs) }
-            binding.selftestOutput.text =
-                getString(R.string.caps_tools_report, verdict) + "\n$detail"
+            if (!isAdded) return@launch
+            output.text = getString(R.string.caps_tools_report, verdict) + "\n$detail"
         }
     }
 
@@ -228,21 +241,28 @@ class CapsFragment : Fragment() {
         val context = requireContext().applicationContext
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
-            val report = withContext(Dispatchers.Default) {
-                SelfTest.run(context, prefs) { step ->
-                    owner.lifecycleScope.launch {
-                        if (isAdded && view != null) {
-                            binding.selftestOutput.append("[${step.verdict}] ${step.name}\n")
+            try {
+                val report = withContext(Dispatchers.Default) {
+                    SelfTest.run(context, prefs) { step ->
+                        owner.lifecycleScope.launch {
+                            if (isAdded && view != null) {
+                                binding.selftestOutput.append("[${step.verdict}] ${step.name}\n")
+                            }
                         }
                     }
                 }
+                if (isAdded && view != null) {
+                    binding.selftestOutput.append("\n$report")
+                    toast(getString(R.string.selftest_saved, SelfTest.REPORT_NAME))
+                }
+            } finally {
+                // Cleared whatever ends the run. It used to be cleared only when
+                // the suite finished normally, so one interruption - a theme flip,
+                // a cancelled view - left the button answering "already running"
+                // forever on a screen where nothing was running at all.
+                selfTestRunning = false
+                if (isAdded && view != null) binding.selftestButton.isEnabled = true
             }
-            if (isAdded && view != null) {
-                binding.selftestOutput.append("\n$report")
-                binding.selftestButton.isEnabled = true
-                toast(getString(R.string.selftest_saved, SelfTest.REPORT_NAME))
-            }
-            selfTestRunning = false
         }
     }
 
@@ -260,21 +280,24 @@ class CapsFragment : Fragment() {
         val context = requireContext().applicationContext
         val owner = viewLifecycleOwner
         owner.lifecycleScope.launch {
-            val report = withContext(Dispatchers.Default) {
-                ModelSurvey.run(context, prefs) { row ->
-                    owner.lifecycleScope.launch {
-                        if (isAdded && view != null) {
-                            binding.selftestOutput.append("[${row.verdict}] ${row.name}\n")
+            try {
+                val report = withContext(Dispatchers.Default) {
+                    ModelSurvey.run(context, prefs) { row ->
+                        owner.lifecycleScope.launch {
+                            if (isAdded && view != null) {
+                                binding.selftestOutput.append("[${row.verdict}] ${row.name}\n")
+                            }
                         }
                     }
                 }
+                if (isAdded && view != null) {
+                    binding.selftestOutput.text = report
+                    toast(getString(R.string.survey_saved, ModelSurvey.REPORT_NAME))
+                }
+            } finally {
+                surveyRunning = false
+                if (isAdded && view != null) binding.surveyButton.isEnabled = true
             }
-            if (isAdded && view != null) {
-                binding.selftestOutput.text = report
-                binding.surveyButton.isEnabled = true
-                toast(getString(R.string.survey_saved, ModelSurvey.REPORT_NAME))
-            }
-            surveyRunning = false
         }
     }
 

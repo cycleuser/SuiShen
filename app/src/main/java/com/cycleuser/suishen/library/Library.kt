@@ -265,13 +265,26 @@ object Library {
         }.getOrNull()
     }
 
-    /** The last few works opened, newest first, with how far into them you are. */
+    /**
+     * The last few works actually read, newest first, with how far into them you
+     * are.
+     *
+     * A work opened and closed without moving is left out: "Continue reading" is a
+     * promise about where you stopped, and a row that says 0% read is a book you
+     * never started, which is what made the row look broken on a phone where most
+     * of the recent taps were a glance at an exam paper. Reading further than the
+     * first screen of a very long text still counts, so the test is the recorded
+     * position rather than the rounded percentage.
+     */
     fun continueReading(context: Context, limit: Int = 5): List<Pair<Work, Int>> {
         val out = mutableListOf<Pair<Work, Int>>()
-        for ((id, offset) in com.cycleuser.suishen.library.Notes.recentProgress(context, limit)) {
+        val recent = com.cycleuser.suishen.library.Notes.recentProgress(context, limit + 4)
+        for ((id, offset) in recent) {
+            if (offset <= 0) continue
             val work = byId(context, id) ?: continue
             val percent = if (work.chars > 0) (offset * 100 / work.chars).coerceIn(0, 100) else 0
             out.add(work to percent)
+            if (out.size == limit) break
         }
         return out
     }

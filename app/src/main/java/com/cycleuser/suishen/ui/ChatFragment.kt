@@ -307,9 +307,12 @@ class ChatFragment : Fragment() {
     private fun send() {
         val text = binding.inputText.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
-        binding.inputText.setText("")
+        // Checked before the box is emptied. Clearing first meant that with no
+        // model selected, the message you had just typed was deleted and replaced
+        // by a toast - the app ate your question.
         if (prefs.modelPath == null) {
             toast(getString(R.string.chat_need_model))
+            (requireActivity() as? MainActivity)?.openTab(R.id.nav_models)
             return
         }
         submit(text)

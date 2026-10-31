@@ -52,9 +52,22 @@ class SuiShenApp : Application() {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+        // A book being read aloud is the second ongoing notification, and it is
+        // the one a user actually taps: low so it never chimes on every sentence,
+        // never badged because a chapter is not a message.
+        val narration = NotificationChannel(
+            CHANNEL_NARRATION,
+            getString(R.string.narration_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.narration_channel_description)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(narration)
     }
 
     companion object {
         const val CHANNEL_AGENT = "agent"
+        const val CHANNEL_NARRATION = "narration"
     }
 }

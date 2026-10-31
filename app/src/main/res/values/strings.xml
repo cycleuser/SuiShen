@@ -111,6 +111,16 @@
     <string name="service_title">SuiShen is running</string>
     <string name="service_text">On-device model active</string>
     <string name="service_stop">Stop</string>
+    <!-- A book read aloud keeps going outside the reading screen, and this is the
+         only way back to it: the notification, the lock screen and a headset all
+         press the same four transport buttons. -->
+    <string name="narration_channel_name">Reading aloud</string>
+    <string name="narration_channel_description">The book being spoken, with its transport buttons</string>
+    <string name="narration_play">Play</string>
+    <string name="narration_pause">Pause</string>
+    <string name="narration_previous">Previous sentence</string>
+    <string name="narration_next">Next sentence</string>
+    <string name="narration_stop">Stop reading</string>
 
     <string name="bubble_hint">Ask SuiShen</string>
 
@@ -236,7 +246,7 @@
 <string name="reader_note_saved">Note kept</string>
     <string name="reader_ask_model">Ask the model</string>
     <string name="reader_send_to_chat">Send to chat</string>
-    <string name="reader_ask_template">在 %1$s 里读到这一段：「%2$s」\n讲讲这段的意思和它在作品里的作用。</string>
+    <string name="reader_ask_template">Reading this in %1$s: \"%2$s\"\nWhat does it mean, and what is its place in the work?</string>
     <string name="notes_title">Notes</string>
     <string name="notes_empty">No notes yet. Long-press a passage in a book and choose “Keep a note”.</string>
     <string name="notes_delete">Delete</string>
@@ -286,6 +296,25 @@
     <string name="chat_status_unloaded">model unloaded</string>
     <string name="chat_status_steps">done in %1$d step(s)</string>
     <string name="chat_status_stopped">stopped</string>
+    <!-- What the runtime says about itself in the transcript. These are the only
+         lines the agent writes in its own voice, so they belong to the user. -->
+    <string name="chat_note_model_load_failed">Could not load the model: %1$s</string>
+    <string name="chat_note_context_full">The conversation no longer fits in the context window. Start a new chat or raise the context size in Settings.</string>
+    <string name="chat_note_generation_failed">Generation failed: %1$s</string>
+    <string name="chat_note_empty">The model produced nothing (cancelled?).</string>
+    <string name="chat_note_unusable_step">The model did not produce a usable step. Raw output: %1$s</string>
+    <string name="chat_note_stopped">Stopped.</string>
+    <string name="chat_note_no_answer_used_tool">the model gave no answer, so here is what the tool returned</string>
+    <string name="chat_note_placeholder_answer">the model answered \"%1$s\" instead of a sentence, so here is what the tool returned</string>
+    <string name="chat_note_unknown_tool">model asked for an unknown tool \"%1$s\"</string>
+    <string name="chat_note_unknown_tool_stopped">stopped: the model keeps asking for \"%1$s\", which is not one of its tools. Ask again, or load a larger model.</string>
+    <string name="chat_note_repeat_used">the model kept calling %1$s, so here is what it returned</string>
+    <string name="chat_note_repeat_stopped">stopped repeating %1$s; nothing new came back</string>
+    <string name="chat_note_nudge">the model asked for %1$s twice; nudging it to answer</string>
+    <string name="chat_note_step_limit">Stopped after %1$d steps without a final answer. Raise the step limit in Settings or rephrase the request.</string>
+    <string name="chat_status_swap_pending">the swap waits for the answer in progress</string>
+    <string name="library_ask_template">Tell me what %1$s is mainly about</string>
+    <string name="reader_loading">Opening the book…</string>
 </resources>
 
 

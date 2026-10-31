@@ -23,6 +23,15 @@ class ReaderTts(
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingPrepare = false
+
+    /**
+     * Every callback waiting on a bind that is in flight, the first tap's included.
+     *
+     * One shared list matters: the later taps were once filed somewhere the answer
+     * never looked, so a second tap during a slow bind got no reply and its play
+     * button stayed greyed with nothing left to un-grey it.
+     */
+    private val waiters = mutableListOf<(Boolean, Boolean) -> Unit>()
     private var chunks: List<Chunk> = emptyList()
     private var next = 0
     private var speaking = false
@@ -40,6 +49,11 @@ class ReaderTts(
      * no way to know. The watchdog answers no after fifteen seconds, shuts the
      * dead client down, and the next prepare call builds a new one - which is
      * exactly the second chance a wedged bind sometimes needs.
+     *
+     * Every caller gets an answer, not just the first one. A second tap while a
+     * bind is in flight used to return without one, so the pill that had been
+     * greyed out to wait for the engine stayed greyed with nothing left to
+     * un-grey it: the tap looked ignored, because it was.
      */
     fun prepare(engineContext: Context, onReady: (ok: Boolean, timedOut: Boolean) -> Unit = { _, _ -> }) {
         if (tts != null && !ready && !pendingPrepare) {
@@ -52,8 +66,17 @@ class ReaderTts(
             onReady(ready, false)
             return
         }
-        if (pendingPrepare) return // the watchdog is running; it will answer
+        if (pendingPrepare) {
+            waiters += onReady
+            return
+        }
         pendingPrepare = true
+        waiters += onReady
+        fun answer(ok: Boolean, timedOut: Boolean) {
+            val calling = waiters.toList()
+            waiters.clear()
+            calling.forEach { it(ok, timedOut) }
+        }
         var settled = false
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         var client: TextToSpeech? = null
@@ -87,13 +110,10 @@ class ReaderTts(
                         }
 
                         @Deprecated("older engines only call this one")
-                        override fun onError(utteranceId: String?) {
-                            speaking = false
-                            onFinished()
-                        }
+                        override fun onError(utteranceId: String?) = skipBadChunk(utteranceId)
                     })
                 }
-                onReady(ready, false)
+                answer(ready, false)
             } else {
                 // The engine answered after the watchdog gave up: keep nothing
                 // half-bound around for a later tap to trip over.
@@ -110,9 +130,31 @@ class ReaderTts(
                 runCatching { tts?.shutdown() }
                 tts = null
                 ready = false
-                onReady(false, true)
+                answer(false, true)
             }
         }, 15_000)
+    }
+
+    /**
+     * One line the engine refused is not the end of the book.
+     *
+     * A single bad utterance used to stop everything and reset the play icon, so
+     * an odd character 200 pages in silently finished reading with no explanation.
+     * The line is skipped and the next one is queued instead; only running off the
+     * end of the book is allowed to say the book is finished.
+     */
+    private fun skipBadChunk(utteranceId: String?) {
+        val index = utteranceId?.toIntOrNull() ?: return
+        if (index != next - 1) return // a stale error after stop or jump
+        if (!speaking) return
+        AppLog.w("tts", "chunk $index was refused, moving on")
+        next = index + 1
+        if (next >= chunks.size) {
+            speaking = false
+            onFinished()
+        } else {
+            queueAhead()
+        }
     }
 
     /**
@@ -130,8 +172,16 @@ class ReaderTts(
     }
 
     /** Splits [body] into chunks of roughly a paragraph, keeping character ranges. */
-    fun setText(body: String) {
-        chunks = split(body)
+    fun setText(body: String) = setChunks(split(body))
+
+    /**
+     * Take an already split book.
+     *
+     * Splitting is a pass over every character of it, which belongs off the main
+     * thread, so the reader does that part itself and hands the list over here.
+     */
+    fun setChunks(planned: List<Chunk>) {
+        chunks = planned
         next = 0
     }
 
@@ -177,6 +227,17 @@ class ReaderTts(
     fun pause() {
         speaking = false
         runCatching { tts?.stop() }
+    }
+
+    /**
+     * Move the needle without speaking.
+     *
+     * This is where a skip lands while the reading is paused: the place changes,
+     * the page follows it, and the next play starts from there instead of from
+     * wherever the voice stopped.
+     */
+    fun seek(chunk: Int) {
+        next = chunk.coerceIn(0, (chunks.size - 1).coerceAtLeast(0))
     }
 
     fun resume() = start(next)

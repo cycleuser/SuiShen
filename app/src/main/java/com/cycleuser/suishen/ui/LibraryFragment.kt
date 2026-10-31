@@ -130,6 +130,14 @@ class LibraryFragment : Fragment() {
         group.check(wanted)
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        // Tabs are hidden now rather than destroyed, so coming back runs nothing
+        // by itself: the shelf has to re-read, because the book you just finished
+        // elsewhere should not still be waiting there at its old percentage.
+        if (!hidden && isAdded) loadRows()
+    }
+
     /** The list itself: the search results, or the shelf filtered by collection. */
     private fun loadRows() {
         val context = requireContext()

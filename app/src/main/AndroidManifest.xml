@@ -30,6 +30,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- The type the reading-aloud notification needs on Android 14+, so a book
+         keeps speaking when the screen is off and the app is in a pocket. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -86,6 +89,13 @@
         </activity>
 
         <!-- Keeps the LLM resident + generation alive while the screen is off. -->
+        <!-- Transport buttons for a book being read out loud: the ongoing
+             notification, the lock screen and a headset all press through it. -->
+        <service
+            android:name=".service.NarrationService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <service
             android:name=".service.AgentService"
             android:exported="false"

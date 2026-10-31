@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.Properties
 
 // Optional release signing material. Everything else about a release build works
@@ -27,6 +30,24 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // Stamped on every configure so two builds can be told apart even while
+        // versionCode stays 1 during development. Surfaced on the About screen.
+        val buildStamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            .format(Date())
+        val gitHead = try {
+            ProcessBuilder("git", "rev-parse", "--short", "HEAD")
+                .directory(rootProject.projectDir)
+                .start()
+                .inputStream.bufferedReader()
+                .readText()
+                .trim()
+                .ifEmpty { "unknown" }
+        } catch (e: Exception) {
+            "unknown"
+        }
+        buildConfigField("String", "BUILD_TIME", "\"$buildStamp\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitHead\"")
 
         ndk {
             // The bundled runtime only ships arm64-v8a (every modern Android phone).

@@ -152,7 +152,39 @@ class LlamaEngine {
         }
     }
 
-    fun unload() {
+    /**
+     * Gives the memory back, or declines.
+     *
+     * This is the one entry point that does not simply wait: the callers are the
+     * Models tab ("use this one instead", "delete this") and Settings, and freeing
+     * the handle under a running decode is a native crash rather than a restart.
+     * So when a generation holds the engine, nothing is freed and the caller is
+     * told, and the swap happens at the next load instead - which is also the
+     * honest moment for it, since the answer in flight belongs to the model that
+     * started writing it.
+     */
+    fun unload(): Boolean {
+        if (!lock.tryLock()) {
+            AppLog.i("engine", "unload declined: a generation holds the engine")
+            return false
+        }
+        try {
+            val h = handle
+            handle = 0L
+            modelPath = null
+            facts = ModelFacts()
+            if (h != 0L) {
+                LlamaNative.nativeCancel(h)
+                LlamaNative.nativeFreeModel(h)
+            }
+        } finally {
+            lock.unlock()
+        }
+        return true
+    }
+
+    /** As [unload] but waits its turn; for a caller that is about to load another. */
+    suspend fun unloadNow(): Unit = lock.withLock {
         val h = handle
         handle = 0L
         modelPath = null
